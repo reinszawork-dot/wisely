@@ -908,7 +908,8 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px c
 /* =========================================================
    Calm neutral theme: type, ambient light, glass · bills calendar · receipts
    ========================================================= */
-body { background: radial-gradient(1100px 560px at 88% -12%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 62%) fixed, var(--bg); }
+/* The glow sits on its own pinned layer: iPhones ignore background-attachment: fixed, which pushed it off the top of tall pages */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(1100px 560px at 88% -12%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 62%); }
 .page-head h1, .w-card h1 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 600; letter-spacing: -.015em; }
 .sidebar { background: color-mix(in srgb, var(--surface) 70%, transparent); backdrop-filter: blur(18px) saturate(1.3); }
 .card:hover { box-shadow: 0 1px 2px rgba(31, 29, 26, .05), 0 18px 36px -18px rgba(31, 29, 26, .2); }
@@ -1005,12 +1006,11 @@ body { background: radial-gradient(1100px 560px at 88% -12%, color-mix(in srgb, 
   --glow-a: rgba(139, 92, 246, .32); --glow-b: rgba(236, 72, 153, .18); --glow-c: rgba(96, 165, 250, .1);
 }
 @media (max-width: 860px) { :root[data-look="dusk"] { --glass-blur: blur(18px) saturate(170%); } } /* lighter blur keeps phone scrolling smooth */
-:root:not([data-look="neutral"]) body {
+:root:not([data-look="neutral"]) body::before {
   background:
-    radial-gradient(900px 520px at 88% -12%, var(--glow-a), transparent 62%) fixed,
-    radial-gradient(700px 480px at 10% 45%, var(--glow-c), transparent 60%) fixed,
-    radial-gradient(760px 520px at -8% 108%, var(--glow-b), transparent 60%) fixed,
-    var(--bg);
+    radial-gradient(900px 520px at 88% -12%, var(--glow-a), transparent 62%),
+    radial-gradient(700px 480px at 10% 45%, var(--glow-c), transparent 60%),
+    radial-gradient(760px 520px at -8% 108%, var(--glow-b), transparent 60%);
 }
 :root:not([data-look="neutral"]) :is(.card, .tile) {
   background: var(--glass);
