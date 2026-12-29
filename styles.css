@@ -1097,3 +1097,131 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 :root[data-look="ember"] { --accent: #FFB057; --accent-2: #FFC98A; --accent-soft: rgba(255, 150, 50, .16); --danger: #FF6B6B; --grad: linear-gradient(180deg, #FFB84D, #FF7A1A); --on-grad: #1C0E02; --grad-glow: rgba(255, 130, 30, .55); --glow-a: rgba(235, 105, 15, .42); --glow-b: rgba(150, 60, 5, .32); --glow-c: rgba(230, 120, 30, .12); }
 :root[data-look="abyss"] { --accent: #6CC4FF; --accent-2: #9AD7FF; --accent-soft: rgba(70, 170, 255, .17); --danger: #FF7A85; --grad: linear-gradient(180deg, #2E8BFF, #1257D6); --grad-glow: rgba(40, 120, 255, .6); --glow-a: rgba(20, 95, 230, .48); --glow-b: rgba(10, 130, 170, .28); --glow-c: rgba(50, 120, 255, .14); }
 :root:is([data-look="crimson"], [data-look="ember"], [data-look="abyss"]) .chip.on { background: var(--grad); border-color: transparent; color: var(--on-grad, #fff); }
+
+/* ---------- Mood looks: shared base for Starlight, Console, Skyline, Torn ----------
+   No glass, glow or tinted icon squares. Each look has one strong idea.
+   --c-curve (line, else smooth) and --c-bar-r are read by charts.js. Fonts are local and load only with their look. */
+@font-face { font-family: "Host Grotesk"; src: url(fonts/host-grotesk.woff2) format("woff2"); font-weight: 300 800; font-display: swap; }
+
+:root:is([data-look="starlight"], [data-look="console"], [data-look="skyline"], [data-look="torn"]) {
+  --shadow: none; --card-hover: 0 0 0 0 transparent; --glass-edge: 0 0 0 0 transparent; --glass: var(--surface); --glass-line: transparent; --glass-blur: none; --glass-muted: var(--muted);
+  --glow-a: transparent; --glow-b: transparent; --glow-c: transparent; --grad-glow: transparent;
+}
+:root:is([data-look="starlight"], [data-look="console"], [data-look="skyline"], [data-look="torn"]) {
+  & .stat { color: var(--text); padding: 18px 20px 16px; container-type: inline-size; }
+  & .stat-ico, & .gl-ico, & .tx-ico:not(.brand) { width: 26px; height: 26px; background: none; color: inherit; }
+  & .stat-l { color: inherit; font-size: 14.5px; }
+  & .stat-v { font-size: min(var(--amt, 11.6cqi), 42px); line-height: 1.1; margin-top: 10px; white-space: nowrap; }
+  & .stat:first-child { min-height: 206px; }
+  & .stat:first-child .stat-v { font-size: min(var(--amt-1, 13cqi), 52px); }
+  & .c-bar.active { filter: none; }
+  & .stat-sub { color: inherit; }
+  & .stat .delta { color: inherit; }
+  & .sidebar, & .bottom-nav { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  & .side-nav a.on::before { display: none; }
+  & .btn.primary, & .fab, & .seg button.on { box-shadow: none; }
+  & .btn.ghost, & .seg, & .month-switch { border-color: transparent; }
+  & .chip.on { background: var(--grad); color: var(--on-grad, #fff); }
+  & .br-c b { font-size: 22px; }
+  & h1 .pill { font-family: inherit; font-weight: 600; font-stretch: 100%; letter-spacing: 0; }
+  & .stat-spark .spark { height: auto; overflow: visible; }
+  & .obs-ico { background: none !important; }
+  & .tx-ico.brand { box-shadow: none; }
+}
+
+:root:is([data-look="starlight"], [data-look="torn"]) .switch input:checked + .sw::after { background: #17181A; } /* a white knob would vanish on a white track */
+
+/* Dark, each built round one original picture in looks/ */
+@font-face { font-family: "Urbanist"; src: url(fonts/urbanist.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Outfit"; src: url(fonts/outfit.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Doto"; src: url(fonts/doto.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Unbounded"; src: url(fonts/unbounded.woff2) format("woff2"); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "Jost"; src: url(fonts/jost.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root:is([data-look="starlight"], [data-look="console"], [data-look="skyline"], [data-look="torn"]) { color-scheme: dark; --shadow-lg: 0 40px 90px -30px #000; }
+:root:is([data-look="starlight"], [data-look="console"], [data-look="skyline"], [data-look="torn"]) .bell-dot { color: #17181A; }
+
+/* Starlight: a navy night with warm sand light */
+:root[data-look="starlight"] {
+  --bg: #20222F; --surface: #2B3042; --surface-2: #394156; --text: #F2ECE6; --muted: #A9B3C1; --muted-2: #77829A; --border: rgba(227, 188, 150, .14); --track: rgba(200, 212, 230, .16);
+  --accent: #E3B68C; --accent-2: #F0CBA8; --accent-soft: #394156; --green: #A9C7C0; --green-soft: #394156; --blue: #E3B68C; --blue-soft: #394156; --profit: #A9C7C0; --danger: #FF9C8C; --warn: #F3C978;
+  --income: #5E9BC4; --expense: #E3B68C; --grad: #E3B68C; --on-grad: #20222F; --radius: 22px; --c-curve: line; --c-bar-r: 5;
+  & body { font-family: "Urbanist", sans-serif; word-spacing: .05em; }
+  & body::before { background: url(looks/stars.svg) center top / 400px 820px, linear-gradient(180deg, #20222F 55%, #3B3A47); }
+  & :is(h1, .stat-v, .tile b, .big-num, .hero-amt, .br-c b, .dc-v, .flow-sum b) { font-weight: 600 !important; letter-spacing: -.03em; }
+  & .grid > .stat:first-child { border: 0; background: linear-gradient(168deg, #E9BE95 8%, #C99C79 38%, #6C6673 72%, #2F3448); --text: #20222F; --income: #F7DDC3; }
+  & .grid > .stat:first-child::after { content: ""; position: absolute; inset: 0 0 38% 72%; background: url(looks/stars.svg) 0 -330px / 400px 820px; pointer-events: none; }
+  & .pos { color: var(--green); }
+  & .grid > .stat:nth-child(2) { background: #434E61; --expense: #F0CBA8; }
+  & .grid > .stat:nth-child(3) { background: #8B9A9E; --text: #20222F; --income: #20222F; }
+  & .c-area { opacity: 1; }
+  & .c-line { stroke-linejoin: round; }
+}
+
+/* Console: matte charcoal hardware with an orange dot display */
+:root[data-look="console"] {
+  --bg: #2A2D32; --surface: #33373D; --surface-2: #24272B; --text: #F1F2F3; --muted: #AEB4BB; --muted-2: #7D848C; --border: rgba(255, 255, 255, .07); --track: #1C1E21;
+  --accent: #FF7A2E; --accent-2: #FF9555; --accent-soft: #24272B; --green: #B9D3C2; --green-soft: #24272B; --blue: #FF8B47; --blue-soft: #24272B; --profit: #B9D3C2; --danger: #FF8E86; --warn: #FFC466;
+  --income: #D5D9DD; --expense: #FF7A2E; --grad: linear-gradient(180deg, #FF8A42, #F0631A); --on-grad: #1B1206; --radius: 16px; --c-bar-r: 1;
+  --raised: inset 0 1px 0 rgba(255, 255, 255, .13), inset 0 -1px 0 rgba(0, 0, 0, .35), 0 10px 18px -8px rgba(0, 0, 0, .6), 0 2px 3px rgba(0, 0, 0, .3);
+  --sunk: inset 0 2px 5px rgba(0, 0, 0, .55), inset 0 -1px 0 rgba(255, 255, 255, .06);
+  & body { font-family: "Host Grotesk", sans-serif; }
+  & body::before { background: linear-gradient(170deg, #363A40, #24272B 70%); }
+  & :is(.card, .tile), & :is(.card, .tile):hover { background: linear-gradient(165deg, #3C4046, #2E3136); box-shadow: var(--raised); }
+  & :is(.btn, .month-switch, .icon-btn, .profile, .bell) { background: linear-gradient(180deg, #43484F, #32363B); box-shadow: var(--raised); }
+  & .btn.primary, & .fab { background: var(--grad); box-shadow: var(--raised); }
+  & .month-switch .icon-btn { background: none; box-shadow: none; }
+  & :is(.seg, .bar, .bs-stats div, .obs-list li, .safe) { background: #212427; box-shadow: var(--sunk); }
+  & .seg button.on { background: linear-gradient(180deg, #4A4F56, #373B41); box-shadow: var(--raised); }
+  & .grid > .stat:first-child, & .grid > .stat:first-child:hover { background: #141517; box-shadow: inset 0 0 0 5px #1F2124, inset 0 4px 22px 4px #000, 0 1px 0 rgba(255, 255, 255, .14); --text: #FF8437; --income: #FF7A2E; }
+  & .grid > .stat:first-child .stat-v { font-family: "Doto", "Host Grotesk", sans-serif; font-weight: 900; letter-spacing: -.07em; word-spacing: -.22em; text-shadow: 0 0 16px rgba(255, 110, 30, .55); }
+  & .grid > .stat:first-child :is(.stat-l, .stat-sub) { color: #B9A89C; }
+  & .grid > .stat:nth-child(3)::after { content: ""; position: absolute; right: 12px; top: 10px; width: 92px; height: 92px; background: url(looks/knob.svg) center / contain no-repeat; }
+  & .grid > .stat:nth-child(3) .stat-v { --amt: 10.4cqi; }
+  & .tx-sub { letter-spacing: -.02em; }
+  & .c-bar { -webkit-mask: repeating-linear-gradient(to top, #000 0 5px, transparent 5px 7px); mask: repeating-linear-gradient(to top, #000 0 5px, transparent 5px 7px); }
+  & .c-line { stroke-width: 2px !important; }
+  @media (min-width: 861px) { & .grid > .stat:nth-child(3)::after { width: 48px; height: 48px; } }
+  & .c-area { opacity: .5; }
+}
+
+/* Skyline: a red sunset over Hillbrow Tower and Ponte, dark teal panels */
+:root[data-look="skyline"] {
+  --bg: #14201F; --surface: #1D2C2D; --surface-2: #293A3A; --text: #F6EFE6; --muted: #A3B5B2; --muted-2: #6F8481; --border: rgba(255, 220, 190, .1); --track: #2F4242;
+  --accent: #FF8A5C; --accent-2: #FFA782; --accent-soft: #293A3A; --green: #63D3B8; --green-soft: #22403B; --blue: #FF8A5C; --blue-soft: #293A3A; --profit: #63D3B8; --danger: #FF9AA5; --warn: #FFD27A;
+  --amt: 8.6cqi; --amt-1: 10cqi; --income: #2FA58E; --expense: #F2674F; --grad: #F2674F; --on-grad: #24090A; --radius: 8px; --c-bar-r: 1;
+  & body { font-family: "Outfit", sans-serif; word-spacing: .06em; }
+  & :is(h1, .stat-v, .tile b, .big-num, .hero-amt, .br-c b, .dc-v, .flow-sum b) { font-family: "Unbounded", sans-serif !important; font-weight: 400 !important; letter-spacing: -.055em; word-spacing: .16em; }
+  & h1 { font-size: 23px; }
+  & .grid > .stat:first-child { min-height: 270px; background: #7C2A42 url(looks/skyline.webp) center bottom / cover; --income: #FFE9C4; }
+  & .grid > .stat:first-child .stat-sub { font-weight: 600; }
+  & :is(.tile b, .flow-sum b) { font-size: 14.5px; line-height: 1.6; }
+  & .br-c b { font-size: 17px; }
+  & .dc-v { font-size: 17px; }
+  & :is(.tile, .btn, .seg, .month-switch, .bs-stats div, .obs-list li, .bell, .profile, .icon-btn, .safe, .side-nav a) { border-radius: 6px; }
+  & .c-line:not(.dashed) { stroke-width: 1.5px !important; marker-mid: url(#node); marker-start: url(#node); marker-end: url(#node); }
+  & .grid > .stat:nth-child(3) { background: #1F6B5E; --income: #FFF; }
+  & .pos { color: var(--green); }
+  @media (min-width: 861px) { & .grid > .stat:first-child { min-height: 220px; } }
+}
+
+/* Torn: crimson paper ripped open over black, thin type */
+:root[data-look="torn"] {
+  --bg: #0C080B; --surface: #171114; --surface-2: #281D21; --text: #FFF4F4; --muted: #C4ABB0; --muted-2: #8B7278; --border: rgba(255, 220, 225, .12); --track: rgba(255, 220, 225, .16);
+  --accent: #FF8296; --accent-2: #FFA3B2; --accent-soft: #3A1620; --green: #FFF4F4; --green-soft: #3A1620; --blue: #FF8296; --blue-soft: #3A1620; --profit: #FFF4F4; --danger: #FFB057; --warn: #FFD166;
+  --income: #F4E9EA; --expense: #D8405C; --grad: #FFF4F4; --on-grad: #5E0E20; --radius: 4px; --c-curve: line; --c-bar-r: 0;
+  & body { font-family: "Jost", sans-serif; }
+  & body::before { background: #0C080B url(looks/torn.webp) center top / cover no-repeat; }
+  & :is(h1, .stat-v, .tile b, .big-num, .hero-amt, .br-c b, .dc-v, .flow-sum b) { font-weight: 300 !important; letter-spacing: -.02em; }
+  & h1 { font-size: 34px; font-weight: 200 !important; }
+  & .page-head .sub { color: #F3D9DD; }
+  & .card, & .tile { background: rgba(18, 12, 15, .9); }
+  & .grid > .stat:first-child, & .grid > .stat:first-child:hover { background: none; padding-left: 0; padding-right: 0; --income: #FFF4F4; }
+  & .grid > .stat:first-child .stat-v { font-size: min(14.8cqi, 60px); font-weight: 200 !important; letter-spacing: -.045em; }
+  & .tx-amt.expense, & .exp { color: var(--accent); }
+  & :is(.tile, .btn, .seg, .seg button, .month-switch, .bs-stats div, .obs-list li, .bell, .profile, .avatar, .icon-btn, .safe, .bar, .bar-fill, .side-nav a) { border-radius: 3px; }
+  & .fab { border-radius: 50%; }
+  & :is(.sidebar, .bottom-nav) { background: #120C0F; }
+  & .c-line { stroke-width: 1.4px !important; }
+  & .c-area { opacity: .35; }
+  & .bar { height: 3px; }
+}

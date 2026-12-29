@@ -34,13 +34,18 @@
     return n * e;
   }
 
-  // Smooth path through points without vertical overshoot.
+  // Looks can restyle graphs through CSS: --c-curve (line, else smooth) and --c-bar-r (bar corner radius).
+  const token = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // Path through points without vertical overshoot.
   function smooth(pts) {
     if (!pts.length) return '';
+    const curve = token('--c-curve');
     let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
     for (let i = 1; i < pts.length; i++) {
       const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
       const mx = (x0 + x1) / 2;
+      if (curve === 'line') { d += ` L${x1.toFixed(1)},${y1.toFixed(1)}`; continue; }
       d += ` C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
     }
     return d;
@@ -169,13 +174,14 @@
     const gap = 4;
     const bw = Math.max(4, Math.min(26, (gw * 0.68 - gap * (m - 1)) / m));
     const xAt = (i) => P.l + gw * i + gw / 2;
+    const radius = token('--c-bar-r') === '' ? 6 : +token('--c-bar-r');
     let body = '', hits = '';
     for (let i = 0; i < n; i++) {
       const start = xAt(i) - (bw * m + gap * (m - 1)) / 2;
       o.series.forEach((s, j) => {
         const v = Math.abs(s.values[i] || 0);
         const top = sc.y(v), h = sc.y(0) - top;
-        const d = roundedTop(start + j * (bw + gap), top, bw, h, 6);
+        const d = roundedTop(start + j * (bw + gap), top, bw, h, radius);
         if (d) body += `<path class="c-bar${o.active === i ? ' active' : ''}" data-i="${i}" d="${d}" style="fill:${s.color};animation-delay:${i * 45 + j * 25}ms"/>`;
       });
       hits += `<rect class="c-hitg" data-i="${i}" x="${P.l + gw * i}" y="0" width="${gw}" height="${H}" fill="transparent"/>`;

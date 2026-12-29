@@ -2403,6 +2403,10 @@
     crimson: { name: 'Crimson', sw: '#F2384F', fill: 'radial-gradient(circle at 70% 20%, #F2384F, #12070A 75%)', mode: 'dark' },
     ember: { name: 'Ember', sw: '#FF9A3D', fill: 'radial-gradient(circle at 70% 20%, #FF9A3D, #120A05 75%)', mode: 'dark' },
     abyss: { name: 'Abyss', sw: '#2E8BFF', fill: 'radial-gradient(circle at 70% 20%, #2E8BFF, #050A14 75%)', mode: 'dark' },
+    starlight: { name: 'Starlight', sw: '#E3B68C', fill: 'linear-gradient(160deg, #E3B68C 30%, #2B3042 75%)', mode: 'dark' },
+    console: { name: 'Console', sw: '#FF7A2E', fill: 'radial-gradient(circle, #FF7A2E 32%, #33373D 36%)', mode: 'dark' },
+    skyline: { name: 'Skyline', sw: '#F2674F', fill: 'linear-gradient(180deg, #1D2C2D 15%, #F2674F 60%, #FFB765)', mode: 'dark' },
+    torn: { name: 'Torn', sw: '#C22643', fill: 'linear-gradient(105deg, #8F1731 52%, #0C080B 54%)', mode: 'dark' },
   };
   const look = () => (LOOKS[S.settings.look] ? S.settings.look : 'dusk');
   function applyTheme() {
