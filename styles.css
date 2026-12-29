@@ -978,12 +978,12 @@ body { background: radial-gradient(1100px 560px at 88% -12%, color-mix(in srgb, 
   --card-hover: 0 1px 0 rgba(255, 255, 255, .08) inset, 0 24px 50px -22px rgba(139, 92, 246, .55);
   color-scheme: dark;
 }
-:root[data-look="dusk"] .page-head h1, :root[data-look="dusk"] .w-card h1 { font-family: inherit; font-weight: 750; }
-:root[data-look="dusk"] .btn.primary, :root[data-look="dusk"] .fab { background: var(--grad); box-shadow: 0 10px 30px -10px rgba(236, 72, 153, .7); }
-:root[data-look="dusk"] .btn.primary:hover { background: var(--grad); filter: brightness(1.1); }
-:root[data-look="dusk"] .side-nav a.on { background: var(--accent-soft); }
-:root[data-look="dusk"] .side-nav a.on::before { background: var(--grad); }
-:root[data-look="dusk"] .card:hover { box-shadow: var(--glass-edge), var(--card-hover); }
+:root:not([data-look="neutral"]) .page-head h1, :root:not([data-look="neutral"]) .w-card h1 { font-family: inherit; font-weight: 750; }
+:root:not([data-look="neutral"]) .btn.primary, :root:not([data-look="neutral"]) .fab { background: var(--grad); color: var(--on-grad, #fff); box-shadow: 0 10px 30px -10px var(--grad-glow, rgba(236, 72, 153, .7)); }
+:root:not([data-look="neutral"]) .btn.primary:hover { background: var(--grad); filter: brightness(1.1); }
+:root:not([data-look="neutral"]) .side-nav a.on { background: var(--accent-soft); }
+:root:not([data-look="neutral"]) .side-nav a.on::before { background: var(--grad); }
+:root:not([data-look="neutral"]) .card:hover { box-shadow: var(--glass-edge), var(--card-hover); }
 
 /* ---------- Dusk glass: cards are frosted panes over colourful glows ---------- */
 :root[data-look="dusk"] {
@@ -1005,14 +1005,14 @@ body { background: radial-gradient(1100px 560px at 88% -12%, color-mix(in srgb, 
   --glow-a: rgba(139, 92, 246, .32); --glow-b: rgba(236, 72, 153, .18); --glow-c: rgba(96, 165, 250, .1);
 }
 @media (max-width: 860px) { :root[data-look="dusk"] { --glass-blur: blur(18px) saturate(170%); } } /* lighter blur keeps phone scrolling smooth */
-:root[data-look="dusk"] body {
+:root:not([data-look="neutral"]) body {
   background:
     radial-gradient(900px 520px at 88% -12%, var(--glow-a), transparent 62%) fixed,
     radial-gradient(700px 480px at 10% 45%, var(--glow-c), transparent 60%) fixed,
     radial-gradient(760px 520px at -8% 108%, var(--glow-b), transparent 60%) fixed,
     var(--bg);
 }
-:root[data-look="dusk"] :is(.card, .tile) {
+:root:not([data-look="neutral"]) :is(.card, .tile) {
   background: var(--glass);
   border-color: var(--glass-line);
   box-shadow: var(--glass-edge), var(--shadow);
@@ -1034,14 +1034,66 @@ body { background: radial-gradient(1100px 560px at 88% -12%, color-mix(in srgb, 
 :root[data-look="dusk"][data-theme="dark"] .glass-bg i { opacity: .55; }
 /* People who ask for less transparency or more contrast get solid cards */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root[data-look="dusk"] :is(.card, .tile) { background: var(--surface); border-color: var(--border); -webkit-backdrop-filter: none; backdrop-filter: none; --muted: inherit; }
+  :root:not([data-look="neutral"]) :is(.card, .tile) { background: var(--surface); border-color: var(--border); -webkit-backdrop-filter: none; backdrop-filter: none; --muted: inherit; }
   .glass-bg { display: none !important; }
 }
 /* the toast is inverted (text colour as background), so its button mixes the accent toward the page background to stay readable */
-:root[data-look="dusk"] .toast button { color: color-mix(in srgb, var(--accent) 55%, var(--bg)); }
+:root:not([data-look="neutral"]) .toast button { color: color-mix(in srgb, var(--accent) 55%, var(--bg)); }
 
 /* Touch screens keep :hover after a tap, so no hover lifts there */
 @media (hover: none) {
   .stat:hover, .acct:hover, .goal:hover, .more-tile:hover, .goal-mini:hover, .pcard-btn:hover, .card:hover,
   .my-card .mc-face:hover, .cat-btn:hover span, .acct:hover::after { transform: none; }
 }
+
+/* =========================================================
+   More looks. Each one is a set of tokens; the component rules above do the rest.
+   Every look here has one mode (LOOKS[..].mode in app.js), so the Theme switch is hidden for them.
+   ========================================================= */
+/* Ink family (light): soft grey page, a black balance card, black buttons, one hot colour, dot-matrix charts */
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) {
+  --ink: #111111;
+  --green: #147046; --forest: #0F3D2B; --green-soft: #DDEBE3; --blue: var(--ink); --blue-soft: #E1E1DF; --profit: #147046;
+  --text: #111111; --muted: #62625E; --muted-2: #A2A29D; --border: rgba(0, 0, 0, .07); --track: #DADAD6;
+  --danger: #C4122F; --warn: #8A5708;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .03), 0 14px 30px -20px rgba(0, 0, 0, .18); --shadow-lg: 0 30px 70px -24px rgba(0, 0, 0, .35);
+  --card-hover: 0 1px 2px rgba(0, 0, 0, .04), 0 22px 40px -22px rgba(0, 0, 0, .28);
+  --glass: var(--surface); --glass-line: transparent; --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .8); --glass-blur: none; --glass-muted: var(--muted);
+  --glow-a: transparent; --glow-b: transparent; --glow-c: transparent;
+}
+:root[data-look="signal"] { --bg: #E9E9E7; --surface: #F6F6F4; --surface-2: #ECECEA; --accent: #B93508; --accent-2: #9C2D06; --accent-soft: #FBE3DA; --grad: #FF4F1A; --hot: #FF4F1A; --lit: #FF6F43; --grad-glow: rgba(255, 79, 26, .6); }
+:root[data-look="cobalt"] { --bg: #E6E9EE; --surface: #F5F7FA; --surface-2: #E9EDF3; --accent: #1F49D8; --accent-2: #173AAE; --accent-soft: #DDE6FF; --grad: #2F5BFF; --hot: #2F5BFF; --lit: #86A2FF; --grad-glow: rgba(47, 91, 255, .6); }
+:root[data-look="orchid"] { --bg: #ECE8F1; --surface: #F9F7FC; --surface-2: #EFEAF6; --accent: #8A2BC2; --accent-2: #6D1F9C; --accent-soft: #F0E0FA; --hot: #C026D3; --lit: #EE7BF5; --grad: linear-gradient(120deg, #8B5CF6, #EC4899 55%, #FB923C); --grad-glow: rgba(236, 72, 153, .6); }
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .btn.primary { background: var(--ink); box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .6); }
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) :is(.seg button.on, .chip.on, .side-nav a.on) { background: var(--ink); border-color: var(--ink); color: #fff; }
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .switch input:checked + .sw { background: var(--grad); }
+/* the balance card */
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .grid > .stat:first-child {
+  background: radial-gradient(rgba(255, 255, 255, .09) 1px, transparent 1.3px) 0 0 / 9px 9px, var(--ink);
+  color: #fff; box-shadow: var(--shadow); --muted: #B4B4AF; --income: #6FD6A3; --danger: #FF8B8B; --green: #fff; --green-soft: rgba(255, 255, 255, .14); --surface: var(--ink);
+}
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .grid > .stat:first-child .stat-spark { --green: var(--lit); --income: var(--lit); }
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .stat-bar { --blue: var(--hot); --expense: var(--hot); }
+/* dot-matrix bars */
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .bar { -webkit-mask: radial-gradient(circle closest-side, #000 88%, transparent) 0 50% / 8px 100%; mask: radial-gradient(circle closest-side, #000 88%, transparent) 0 50% / 8px 100%; }
+:root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .c-bar { -webkit-mask: radial-gradient(circle closest-side, #000 88%, transparent) 50% 100% / 6px 6px; mask: radial-gradient(circle closest-side, #000 88%, transparent) 50% 100% / 6px 6px; }
+@media (max-width: 860px) {
+  :root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .bottom-nav { background: var(--ink); border-color: transparent; }
+  :root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .bottom-nav a { color: #A6A6A1; }
+  :root:is([data-look="signal"], [data-look="cobalt"], [data-look="orchid"]) .bottom-nav a.on { color: var(--lit); }
+}
+
+/* Glow family (dark): near-black with one coloured light falling from the top, smoked-glass cards.
+   Spending is off-white, so red or orange still only means over budget. */
+:root:is([data-look="crimson"], [data-look="ember"], [data-look="abyss"]) {
+  --green: #35D07F; --forest: #0F3D2E; --green-soft: rgba(53, 208, 127, .14); --blue: #EDE8EA; --blue-soft: rgba(255, 255, 255, .1); --profit: #7BE3AC;
+  --bg: #070708; --surface: #171518; --surface-2: #221F23; --text: #F6F3F4; --muted: #A8A2A6; --muted-2: #6F6A6E;
+  --border: rgba(255, 255, 255, .09); --track: rgba(255, 255, 255, .1); --warn: #FFD166;
+  --shadow: 0 18px 40px -24px rgba(0, 0, 0, .9); --shadow-lg: 0 40px 90px -30px #000, 0 0 0 1px rgba(255, 255, 255, .06);
+  --card-hover: 0 24px 50px -24px var(--grad-glow);
+  --glass: rgba(34, 30, 34, .5); --glass-line: rgba(255, 255, 255, .08); --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .1); --glass-blur: blur(18px) saturate(160%); --glass-muted: #B3ACB0;
+}
+:root[data-look="crimson"] { --accent: #FF6B7D; --accent-2: #FF93A0; --accent-soft: rgba(255, 60, 85, .17); --danger: #FF9F43; --grad: linear-gradient(180deg, #F2384F, #C10F2C); --grad-glow: rgba(242, 30, 60, .6); --glow-a: rgba(214, 18, 48, .5); --glow-b: rgba(150, 10, 36, .32); --glow-c: rgba(190, 20, 50, .14); }
+:root[data-look="ember"] { --accent: #FFB057; --accent-2: #FFC98A; --accent-soft: rgba(255, 150, 50, .16); --danger: #FF6B6B; --grad: linear-gradient(180deg, #FFB84D, #FF7A1A); --on-grad: #1C0E02; --grad-glow: rgba(255, 130, 30, .55); --glow-a: rgba(235, 105, 15, .42); --glow-b: rgba(150, 60, 5, .32); --glow-c: rgba(230, 120, 30, .12); }
+:root[data-look="abyss"] { --accent: #6CC4FF; --accent-2: #9AD7FF; --accent-soft: rgba(70, 170, 255, .17); --danger: #FF7A85; --grad: linear-gradient(180deg, #2E8BFF, #1257D6); --grad-glow: rgba(40, 120, 255, .6); --glow-a: rgba(20, 95, 230, .48); --glow-b: rgba(10, 130, 170, .28); --glow-c: rgba(50, 120, 255, .14); }
+:root:is([data-look="crimson"], [data-look="ember"], [data-look="abyss"]) .chip.on { background: var(--grad); border-color: transparent; color: var(--on-grad, #fff); }

@@ -1324,9 +1324,9 @@
         <label class="field"><span>Currency</span><select id="setCur">${CURRENCIES.map((c) => `<option ${S.settings.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label class="field"><span>Payday</span><select id="setPay">${Array.from({ length: 28 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${payday() === d ? 'selected' : ''}>${d === 1 ? '1st — use calendar months' : `The ${ordinal(d)} of each month`}</option>`).join('')}</select>
           <small class="muted">Your budget month runs from payday to the day before the next one. Pick 1st for normal calendar months.</small></label>
-        <div class="field"><span>Look</span><div class="seg">${Object.entries(LOOKS).map(([k, v]) => `<button class="${look() === k ? 'on' : ''}" data-act="look" data-l="${k}" aria-pressed="${look() === k}">${v}</button>`).join('')}</div></div>
-        <div class="field"><span>Theme</span><div class="seg">${['auto', 'light', 'dark'].map((t) => `<button class="${S.settings.theme === t ? 'on' : ''}" data-act="theme" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div></div>
-        ${look() === 'dusk' ? '' : `<div class="field"><span class="accent-label">Colour</span><div class="accent-row" role="radiogroup" aria-label="Colour theme">${ACCENTS.map((a) => {
+        <div class="field"><span>Look</span><div class="accent-row" role="radiogroup" aria-label="Look">${Object.entries(LOOKS).map(([k, v]) => `<button class="accent-sw${look() === k ? ' on' : ''}" role="radio" aria-checked="${look() === k}" data-act="look" data-l="${k}" style="--sw:${v.sw}"><span style="background:${v.fill}"></span><em>${v.name}</em></button>`).join('')}</div></div>
+        ${LOOKS[look()].mode ? `<p class="hint">${LOOKS[look()].name} is always ${LOOKS[look()].mode}. Dusk and Warm neutral can switch between light and dark.</p>` : `<div class="field"><span>Theme</span><div class="seg">${['auto', 'light', 'dark'].map((t) => `<button class="${S.settings.theme === t ? 'on' : ''}" data-act="theme" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div></div>`}
+        ${look() !== 'neutral' ? '' : `<div class="field"><span class="accent-label">Colour</span><div class="accent-row" role="radiogroup" aria-label="Colour theme">${ACCENTS.map((a) => {
           const on = (S.settings.accent || 'wisely') === a.id;
           return `<button class="accent-sw${on ? ' on' : ''}" role="radio" aria-checked="${on}" data-act="accent" data-a="${a.id}" style="--sw:${a.swatch}" title="${a.name}"><span></span><em>${a.name}</em></button>`;
         }).join('')}</div></div>`}
@@ -2393,17 +2393,25 @@
   }
 
   /* ---------- theme ---------- */
-  const LOOKS = { dusk: 'Dusk', neutral: 'Warm neutral' };
+  // sw: picker outline, fill: picker dot, mode: looks made for light or dark only (the rest follow the Theme switch)
+  const LOOKS = {
+    dusk: { name: 'Dusk', sw: '#8B5CF6', fill: 'linear-gradient(120deg, #8B5CF6, #EC4899, #FB923C)' },
+    neutral: { name: 'Warm neutral', sw: '#AD5A3C', fill: '#AD5A3C' },
+    signal: { name: 'Signal', sw: '#FF4F1A', fill: 'linear-gradient(135deg, #111 50%, #FF4F1A 50%)', mode: 'light' },
+    cobalt: { name: 'Cobalt', sw: '#2F5BFF', fill: 'linear-gradient(135deg, #111 50%, #2F5BFF 50%)', mode: 'light' },
+    orchid: { name: 'Orchid', sw: '#D946EF', fill: 'linear-gradient(135deg, #111 50%, #D946EF 50%)', mode: 'light' },
+    crimson: { name: 'Crimson', sw: '#F2384F', fill: 'radial-gradient(circle at 70% 20%, #F2384F, #12070A 75%)', mode: 'dark' },
+    ember: { name: 'Ember', sw: '#FF9A3D', fill: 'radial-gradient(circle at 70% 20%, #FF9A3D, #120A05 75%)', mode: 'dark' },
+    abyss: { name: 'Abyss', sw: '#2E8BFF', fill: 'radial-gradient(circle at 70% 20%, #2E8BFF, #050A14 75%)', mode: 'dark' },
+  };
   const look = () => (LOOKS[S.settings.look] ? S.settings.look : 'dusk');
   function applyTheme() {
     document.documentElement.setAttribute('data-look', look());
-    const dusk = look() === 'dusk';
-    const t = S.settings.theme;
+    const t = LOOKS[look()].mode || S.settings.theme;
     if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
-    const dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    $('meta[name=theme-color]').setAttribute('content', dusk ? (dark ? '#0B0914' : '#F7F5FF') : dark ? '#151412' : '#F6F3EE');
+    $('meta[name=theme-color]').setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
     // Colour themes are Pro; without Pro the app keeps the Wisely green.
-    const a = !dusk && S.settings.accent && S.settings.accent !== 'wisely' ? S.settings.accent : null;
+    const a = look() === 'neutral' && S.settings.accent && S.settings.accent !== 'wisely' ? S.settings.accent : null;
     if (a) document.documentElement.setAttribute('data-accent', a); else document.documentElement.removeAttribute('data-accent');
   }
 
