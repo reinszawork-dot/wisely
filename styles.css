@@ -228,10 +228,6 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px c
 .tx-ico.brand { border-radius: 50%; background: var(--bg); color: var(--fg); font-size: 18px; letter-spacing: -.02em; text-shadow: none;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), 0 6px 14px -8px var(--bg); }
 .tx-ico.brand::after { opacity: .5; }
-.tx-ico.brand img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 6px; opacity: 0; transition: opacity .3s; }
-.tx-ico.brand.has-logo { background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08), 0 6px 14px -8px rgba(0, 0, 0, .5); }
-.tx-ico.brand.has-logo img { opacity: 1; }
-.tx-ico.brand.has-logo .bl, .tx-ico.brand.has-logo::after { display: none; }
 .tx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tx-title { font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tx-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

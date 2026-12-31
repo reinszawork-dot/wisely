@@ -574,37 +574,30 @@
   function empty(emoji, title, text, btn = '') {
     return `<div class="empty"><div class="empty-e">${ci(emoji, 26)}</div><h3>${title}</h3><p>${text}</p>${btn}</div>`;
   }
-  /* Shop badges: the shop's real logo (its website icon), with brand colour + initial as the fallback. */
+  /* Shop badges: brand colour + initial, drawn here so no shop name ever leaves the device. */
   const BRANDS = [
-    [/netflix/i, 'N', '#e50914', '', 'netflix.com'], [/spotify/i, '♫', '#1db954', '', 'spotify.com'], [/showmax/i, 'S', '#1e0a3c', '', 'showmax.com'], [/dstv|multichoice/i, 'D', '#0072ce', '', 'dstv.com'],
-    [/youtube/i, '▶', '#ff0000', '', 'youtube.com'], [/apple|icloud|itunes/i, '', '#111111', '', 'apple.com'], [/google/i, 'G', '#4285f4', '', 'google.com'], [/microsoft/i, 'M', '#00a4ef', '', 'microsoft.com'],
-    [/disney/i, 'D', '#113ccf', '', 'disneyplus.com'], [/openai|chatgpt/i, 'C', '#10a37f', '', 'openai.com'],
-    [/checkers/i, 'C', '#00a19a', '', 'checkers.co.za'], [/pick ?n ?pay|\bpnp\b/i, 'P', '#e31837', '', 'pnp.co.za'], [/woolworths|\bww\b/i, 'W', '#111111', '', 'www.woolworths.co.za'],
-    [/\bspar\b/i, 'S', '#e2001a', '', 'www.spar.co.za'], [/shoprite/i, 'S', '#d71920', '', 'shoprite.co.za'], [/food lover/i, 'F', '#e30613', '', 'foodloversmarket.co.za'],
-    [/takealot/i, 't', '#0b79bf', '', 'takealot.com'], [/mr ?price/i, 'M', '#e4002b', '', 'mrpricegroup.com'], [/makro/i, 'M', '#003b7a', '', 'makro.co.za'],
-    [/superbalist/i, 'S', '#111111', '', 'superbalist.com'], [/amazon/i, 'a', '#ff9900', '#111', 'amazon.co.za'], [/temu/i, 'T', '#fb7701', '', 'temu.com'], [/shein/i, 'S', '#111111', '', 'shein.com'],
-    [/uber ?eats/i, 'U', '#06c167', '', 'ubereats.com'], [/\buber\b/i, 'U', '#000000', '', 'uber.com'], [/\bbolt\b/i, 'B', '#34d186', '', 'bolt.eu'],
-    [/engen/i, 'E', '#d6001c', '', 'engen.co.za'], [/\bshell\b/i, 'S', '#fbce07', '#d52b1e', 'shell.co.za'], [/sasol/i, 'S', '#0057a8', '', ''], [/gautrain/i, 'G', '#f4b400', '#111', ''],
-    [/vodacom/i, 'V', '#e60000', '', 'vodacom.com'], [/\bmtn\b/i, 'M', '#ffcb05', '#111', 'mtn.co.za'], [/telkom/i, 'T', '#0099d8', '', 'telkom.co.za'], [/afrihost/i, 'A', '#0064b0', '', 'afrihost.com'],
-    [/discovery/i, 'D', '#2b3990', '', 'discovery.co.za'], [/virgin active/i, 'V', '#e10a0a', '', 'virginactive.co.za'], [/dis-?chem/i, 'D', '#00a651', '', ''], [/clicks/i, 'C', '#00539f', '', 'clicks.co.za'],
-    [/nando/i, 'N', '#c8102e', '', 'nandos.co.za'], [/kauai/i, 'K', '#7ab929', '', 'kauai.co.za'], [/vida e/i, 'V', '#d4002a', '', 'vidaecaffe.com'], [/steers/i, 'S', '#d71920', '', 'steers.co.za'],
-    [/wimpy/i, 'W', '#e31b23', '', 'wimpy.co.za'], [/ocean basket/i, 'O', '#0083c9', '', 'oceanbasket.com'], [/\bkfc\b/i, 'K', '#e4002b', '', 'kfc.co.za'], [/mcdonald/i, 'M', '#ffbc0d', '#da291c', 'mcdonalds.com'],
-    [/debonairs/i, 'D', '#e31837', '', 'debonairspizza.co.za'], [/\bspur\b/i, 'S', '#c8102e', '', 'spur.co.za'], [/starbucks/i, 'S', '#00704a', '', 'starbucks.co.za'],
-    [/ster-?kinekor/i, 'S', '#ed1c24', '', ''], [/computicket/i, 'C', '#ef7d00', '', 'computicket.com'], [/playstation/i, 'P', '#003791', '', 'playstation.com'], [/steam/i, 'S', '#171a21', '', 'steampowered.com'],
-    [/airbnb/i, 'A', '#ff5a5f', '', 'airbnb.com'], [/flysafair/i, 'F', '#e30613', '', 'flysafair.co.za'], [/udemy/i, 'U', '#a435f0', '', 'udemy.com'],
+    [/netflix/i, 'N', '#e50914'], [/spotify/i, '♫', '#1db954'], [/showmax/i, 'S', '#1e0a3c'], [/dstv|multichoice/i, 'D', '#0072ce'],
+    [/youtube/i, '▶', '#ff0000'], [/apple|icloud|itunes/i, '', '#111111'], [/google/i, 'G', '#4285f4'], [/microsoft/i, 'M', '#00a4ef'],
+    [/disney/i, 'D', '#113ccf'], [/openai|chatgpt/i, 'C', '#10a37f'],
+    [/checkers/i, 'C', '#00a19a'], [/pick ?n ?pay|\bpnp\b/i, 'P', '#e31837'], [/woolworths|\bww\b/i, 'W', '#111111'],
+    [/\bspar\b/i, 'S', '#e2001a'], [/shoprite/i, 'S', '#d71920'], [/food lover/i, 'F', '#e30613'],
+    [/takealot/i, 't', '#0b79bf'], [/mr ?price/i, 'M', '#e4002b'], [/makro/i, 'M', '#003b7a'],
+    [/superbalist/i, 'S', '#111111'], [/amazon/i, 'a', '#ff9900', '#111'], [/temu/i, 'T', '#fb7701'], [/shein/i, 'S', '#111111'],
+    [/uber ?eats/i, 'U', '#06c167'], [/\buber\b/i, 'U', '#000000'], [/\bbolt\b/i, 'B', '#34d186'],
+    [/engen/i, 'E', '#d6001c'], [/\bshell\b/i, 'S', '#fbce07', '#d52b1e'], [/sasol/i, 'S', '#0057a8'], [/gautrain/i, 'G', '#f4b400', '#111'],
+    [/vodacom/i, 'V', '#e60000'], [/\bmtn\b/i, 'M', '#ffcb05', '#111'], [/telkom/i, 'T', '#0099d8'], [/afrihost/i, 'A', '#0064b0'],
+    [/discovery/i, 'D', '#2b3990'], [/virgin active/i, 'V', '#e10a0a'], [/dis-?chem/i, 'D', '#00a651'], [/clicks/i, 'C', '#00539f'],
+    [/nando/i, 'N', '#c8102e'], [/kauai/i, 'K', '#7ab929'], [/vida e/i, 'V', '#d4002a'], [/steers/i, 'S', '#d71920'],
+    [/wimpy/i, 'W', '#e31b23'], [/ocean basket/i, 'O', '#0083c9'], [/\bkfc\b/i, 'K', '#e4002b'], [/mcdonald/i, 'M', '#ffbc0d', '#da291c'],
+    [/debonairs/i, 'D', '#e31837'], [/\bspur\b/i, 'S', '#c8102e'], [/starbucks/i, 'S', '#00704a'],
+    [/ster-?kinekor/i, 'S', '#ed1c24'], [/computicket/i, 'C', '#ef7d00'], [/playstation/i, 'P', '#003791'], [/steam/i, 'S', '#171a21'],
+    [/airbnb/i, 'A', '#ff5a5f'], [/flysafair/i, 'F', '#e30613'], [/udemy/i, 'U', '#a435f0'],
   ];
   function brandOf(text) {
-    for (const [re, label, bg, fg, domain] of BRANDS) if (re.test(text || '')) return { label, bg, fg: fg || '#fff', domain };
+    for (const [re, label, bg, fg] of BRANDS) if (re.test(text || '')) return { label, bg, fg: fg || '#fff' };
     return null;
   }
-  // Logos come from the shop's own website icon (via Google's icon service). Only the shop's domain is sent — never amounts or notes.
-  const logoUrl = (domain) => `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
-  window.wiselyLogo = (img, ok) => {
-    const box = img.parentElement;
-    // Google returns a tiny grey globe when a site has no icon — treat that as "no logo".
-    if (ok && img.naturalWidth > 24) box.classList.add('has-logo'); else img.remove();
-  };
-  const brandIco = (b) => `<span class="tx-ico brand" style="--bg:${b.bg};--fg:${b.fg}">${b.domain ? `<img src="${logoUrl(b.domain)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="wiselyLogo(this,true)" onerror="wiselyLogo(this,false)">` : ''}<span class="bl">${b.label || '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M16.5 12.6c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.8-3-.8C6.9 7.3 5 8.6 5 11.5c0 1.8.7 3.7 1.5 4.9.7 1 1.4 2.1 2.4 2.1s1.3-.6 2.5-.6 1.5.6 2.5.6 1.7-1 2.3-2c.7-1.1 1-2.2 1-2.2s-1.7-.7-1.7-2.7zM14.6 5.9c.6-.7 1-1.6.9-2.6-.8 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.5.9.1 1.9-.5 2.5-1.2z"/></svg>'}</span></span>`;
+  const brandIco = (b) => `<span class="tx-ico brand" style="--bg:${b.bg};--fg:${b.fg}"><span class="bl">${b.label || '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M16.5 12.6c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.8-3-.8C6.9 7.3 5 8.6 5 11.5c0 1.8.7 3.7 1.5 4.9.7 1 1.4 2.1 2.4 2.1s1.3-.6 2.5-.6 1.5.6 2.5.6 1.7-1 2.3-2c.7-1.1 1-2.2 1-2.2s-1.7-.7-1.7-2.7zM14.6 5.9c.6-.7 1-1.6.9-2.6-.8 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.5.9.1 1.9-.5 2.5-1.2z"/></svg>'}</span></span>`;
   const catIco = (key, color) => `<span class="tx-ico" style="--c:${color}">${ci(key, 20)}</span>`;
 
   function txRow(t, i = 0) {
