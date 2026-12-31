@@ -2479,12 +2479,10 @@
   }
 
   /* ---------- theme ---------- */
-  // sw: picker outline, fill: picker dot, mode: looks made for light or dark only (the rest follow the Theme switch)
+  // mode: looks made for dark only (Dusk follows the Theme switch)
   const LOOKS = {
     dusk: { name: 'Dusk' },
-    orchid: { name: 'Orchid', mode: 'light' },
     crimson: { name: 'Crimson', mode: 'dark' },
-    ember: { name: 'Ember', mode: 'dark' },
     abyss: { name: 'Abyss', mode: 'dark' },
     starlight: { name: 'Starlight', mode: 'dark' },
     skyline: { name: 'Skyline', mode: 'dark' },

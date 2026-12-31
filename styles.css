@@ -1040,40 +1040,9 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
    More looks. Each one is a set of tokens; the component rules above do the rest.
    Every look here has one mode (LOOKS[..].mode in app.js), so the Theme switch is hidden for them.
    ========================================================= */
-/* Orchid (light): soft grey page, a black balance card, black buttons, one hot colour, dot-matrix charts */
-:root[data-look="orchid"] {
-  --ink: #111111;
-  --green: #147046; --forest: #0F3D2B; --green-soft: #DDEBE3; --blue: var(--ink); --blue-soft: #E1E1DF; --profit: #147046;
-  --text: #111111; --muted: #62625E; --muted-2: #A2A29D; --border: rgba(0, 0, 0, .07); --track: #DADAD6;
-  --danger: #C4122F; --warn: #8A5708;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .03), 0 14px 30px -20px rgba(0, 0, 0, .18); --shadow-lg: 0 30px 70px -24px rgba(0, 0, 0, .35);
-  --card-hover: 0 1px 2px rgba(0, 0, 0, .04), 0 22px 40px -22px rgba(0, 0, 0, .28);
-  --glass: var(--surface); --glass-line: transparent; --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .8); --glass-blur: none; --glass-muted: var(--muted);
-  --glow-a: transparent; --glow-b: transparent; --glow-c: transparent;
-}
-:root[data-look="orchid"] { --bg: #ECE8F1; --surface: #F9F7FC; --surface-2: #EFEAF6; --accent: #8A2BC2; --accent-2: #6D1F9C; --accent-soft: #F0E0FA; --hot: #C026D3; --lit: #EE7BF5; --grad: linear-gradient(120deg, #8B5CF6, #EC4899 55%, #FB923C); --grad-glow: rgba(236, 72, 153, .6); }
-:root[data-look="orchid"] .btn.primary { background: var(--ink); box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .6); }
-:root[data-look="orchid"] :is(.seg button.on, .chip.on, .side-nav a.on) { background: var(--ink); border-color: var(--ink); color: #fff; }
-:root[data-look="orchid"] .switch input:checked + .sw { background: var(--grad); }
-/* the balance card */
-:root[data-look="orchid"] .grid > .stat:first-child {
-  background: radial-gradient(rgba(255, 255, 255, .09) 1px, transparent 1.3px) 0 0 / 9px 9px, var(--ink);
-  color: #fff; box-shadow: var(--shadow); --muted: #B4B4AF; --income: #6FD6A3; --danger: #FF8B8B; --green: #fff; --green-soft: rgba(255, 255, 255, .14); --surface: var(--ink);
-}
-:root[data-look="orchid"] .grid > .stat:first-child .stat-spark { --green: var(--lit); --income: var(--lit); }
-:root[data-look="orchid"] .stat-bar { --blue: var(--hot); --expense: var(--hot); }
-/* dot-matrix bars */
-:root[data-look="orchid"] .bar { -webkit-mask: radial-gradient(circle closest-side, #000 88%, transparent) 0 50% / 8px 100%; mask: radial-gradient(circle closest-side, #000 88%, transparent) 0 50% / 8px 100%; }
-:root[data-look="orchid"] .c-bar { -webkit-mask: radial-gradient(circle closest-side, #000 88%, transparent) 50% 100% / 6px 6px; mask: radial-gradient(circle closest-side, #000 88%, transparent) 50% 100% / 6px 6px; }
-@media (max-width: 860px) {
-  :root[data-look="orchid"] .bottom-nav { background: var(--ink); border-color: transparent; }
-  :root[data-look="orchid"] .bottom-nav a { color: #A6A6A1; }
-  :root[data-look="orchid"] .bottom-nav a.on { color: var(--lit); }
-}
-
 /* Glow family (dark): near-black with one coloured light falling from the top, smoked-glass cards.
-   Spending is off-white, so red or orange still only means over budget. */
-:root:is([data-look="crimson"], [data-look="ember"], [data-look="abyss"]) {
+   Spending is off-white, so red still only means over budget. */
+:root:is([data-look="crimson"], [data-look="abyss"]) {
   --green: #35D07F; --forest: #0F3D2E; --green-soft: rgba(53, 208, 127, .14); --blue: #EDE8EA; --blue-soft: rgba(255, 255, 255, .1); --profit: #7BE3AC;
   --bg: #070708; --surface: #171518; --surface-2: #221F23; --text: #F6F3F4; --muted: #A8A2A6; --muted-2: #6F6A6E;
   --border: rgba(255, 255, 255, .09); --track: rgba(255, 255, 255, .1); --warn: #FFD166;
@@ -1082,9 +1051,8 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
   --glass: rgba(34, 30, 34, .5); --glass-line: rgba(255, 255, 255, .08); --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .1); --glass-blur: blur(18px) saturate(160%); --glass-muted: #B3ACB0;
 }
 :root[data-look="crimson"] { --accent: #FF6B7D; --accent-2: #FF93A0; --accent-soft: rgba(255, 60, 85, .17); --danger: #FF9F43; --grad: linear-gradient(180deg, #E32E46, #C10F2C); --grad-glow: rgba(242, 30, 60, .6); --glow-a: rgba(214, 18, 48, .5); --glow-b: rgba(150, 10, 36, .32); --glow-c: rgba(190, 20, 50, .14); }
-:root[data-look="ember"] { --accent: #FFB057; --accent-2: #FFC98A; --accent-soft: rgba(255, 150, 50, .16); --danger: #FF6B6B; --grad: linear-gradient(180deg, #FFB84D, #FF7A1A); --on-grad: #1C0E02; --grad-glow: rgba(255, 130, 30, .55); --glow-a: rgba(235, 105, 15, .42); --glow-b: rgba(150, 60, 5, .32); --glow-c: rgba(230, 120, 30, .12); }
 :root[data-look="abyss"] { --accent: #6CC4FF; --accent-2: #9AD7FF; --accent-soft: rgba(70, 170, 255, .17); --danger: #FF7A85; --grad: linear-gradient(180deg, #1C6FE4, #1257D6); --grad-glow: rgba(40, 120, 255, .6); --glow-a: rgba(20, 95, 230, .48); --glow-b: rgba(10, 130, 170, .28); --glow-c: rgba(50, 120, 255, .14); }
-:root:is([data-look="crimson"], [data-look="ember"], [data-look="abyss"]) .chip.on { background: var(--grad); border-color: transparent; color: var(--on-grad, #fff); }
+:root:is([data-look="crimson"], [data-look="abyss"]) .chip.on { background: var(--grad); border-color: transparent; color: var(--on-grad, #fff); }
 
 /* ---------- Mood looks: shared base for Starlight, Skyline, Torn ----------
    No glow or tinted icon squares. Each look has one strong idea.
@@ -1124,7 +1092,7 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 @font-face { font-family: "Geist"; src: url(fonts/geist.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Jost"; src: url(fonts/jost.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 :root:is([data-look="starlight"], [data-look="skyline"], [data-look="torn"]) { color-scheme: dark; --shadow-lg: 0 40px 90px -30px #000; }
-:root:is([data-look="starlight"], [data-look="skyline"], [data-look="torn"], [data-look="crimson"], [data-look="ember"], [data-look="abyss"]) .bell-dot { color: #17181A; }
+:root:is([data-look="starlight"], [data-look="skyline"], [data-look="torn"], [data-look="crimson"], [data-look="abyss"]) .bell-dot { color: #17181A; }
 
 /* Starlight: a navy night with warm sand light */
 :root[data-look="starlight"] {
