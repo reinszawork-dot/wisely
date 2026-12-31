@@ -40,6 +40,13 @@
   const periodOf = (date) => { const ym = date.slice(0, 7); const pd = payday(); return pd > 1 && +date.slice(8) >= Math.min(pd, daysIn(ym)) ? addMonths(ym, 1) : ym; };
   const curP = () => periodOf(today());
   const elapsed = (ym) => (ym === curP() ? dayIdx(ym, today()) + 1 : pDays(ym));
+  /** Where to stop counting `k` months back, so a running month is never compared with a finished one.
+      Same calendar date, not same number of days in: bills go off on dates, so rent is then in both months or in neither. */
+  const sameDay = (ym, k = -1) => {
+    if (ym !== curP() || today() === pEnd(ym)) return pEnd(addMonths(ym, k));
+    const m = addMonths(curYM(), k);
+    return `${m}-${pad(Math.min(+today().slice(8), daysIn(m)))}`;
+  };
   const shortD = (d) => parseD(d).toLocaleDateString(document.documentElement.lang || undefined, { day: 'numeric', month: 'short' });
   const pLabel = (ym) => (payday() === 1 ? monthLabel(ym) : `${shortD(pStart(ym))} – ${shortD(pEnd(ym))}`);
   const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
@@ -166,7 +173,6 @@
   }
 
   /* Receipt photos live in IndexedDB (too big for localStorage), keyed by transaction id; the transaction only carries `receipt: true`. */
-  // shortcut: receipts stay on this device and are not in JSON backups; add them to export/import if people rely on them.
   const receiptOp = (mode, fn) => new Promise((res, rej) => {
     const open = indexedDB.open('wisely-receipts', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('r');
@@ -216,16 +222,16 @@
   const acct = (id) => S.accounts.find((a) => a.id === id);
   const catsOf = (kind) => S.categories.filter((c) => c.kind === kind);
   const parts = (t) => (t.splits && t.splits.length ? t.splits : [{ categoryId: t.categoryId, amount: t.amount }]);
-  const monthTx = (ym) => { const a = pStart(ym), b = pEnd(ym); return S.txns.filter((t) => t.date >= a && t.date <= b); };
+  const monthTx = (ym, upto = pEnd(ym)) => { const a = pStart(ym); return S.txns.filter((t) => t.date >= a && t.date <= upto); };
 
-  function totals(ym) {
+  function totals(ym, upto) {
     let inc = 0, exp = 0;
-    for (const t of monthTx(ym)) { if (t.type === 'income') inc += t.amount; else if (t.type === 'expense') exp += t.amount; }
+    for (const t of monthTx(ym, upto)) { if (t.type === 'income') inc += t.amount; else if (t.type === 'expense') exp += t.amount; }
     return { inc, exp, net: inc - exp };
   }
-  function catTotals(ym, kind = 'expense') {
+  function catTotals(ym, kind = 'expense', upto) {
     const m = {};
-    for (const t of monthTx(ym)) if (t.type === kind) for (const p of parts(t)) m[p.categoryId] = (m[p.categoryId] || 0) + p.amount;
+    for (const t of monthTx(ym, upto)) if (t.type === kind) for (const p of parts(t)) m[p.categoryId] = (m[p.categoryId] || 0) + p.amount;
     return m;
   }
   function dailySpend(ym) {
@@ -253,10 +259,12 @@
     for (const t of monthTx(ym)) if (t.type === 'expense' && t.recurringId) for (const p of parts(t)) fixed[p.categoryId] = (fixed[p.categoryId] || 0) + p.amount;
     const isCur = ym === curP();
     const day = elapsed(ym);
+    const toCome = {};
+    if (isCur) billsToCome().forEach((x) => (toCome[x.r.categoryId] = (toCome[x.r.categoryId] || 0) + x.v));
     return catsOf('expense').filter((c) => S.budgets[c.id] > 0).map((c) => {
       const limit = S.budgets[c.id], s = spent[c.id] || 0, f = fixed[c.id] || 0;
       // Recurring bills are fixed; only everyday spending is extrapolated (and only once a few days of data exist).
-      const projected = isCur && day >= 4 ? f + ((s - f) / day) * pDays(ym) : s;
+      const projected = (isCur && day >= 4 ? f + ((s - f) / day) * pDays(ym) : s) + (toCome[c.id] || 0);
       return { cat: c, limit, spent: s, pct: s / limit, projected, prev: prevSpent[c.id] || 0 };
     });
   }
@@ -282,6 +290,23 @@
     while (d <= b && guard++ < 400) { if (d >= a) out.push(d); d = addFreq(d, r.freq); }
     return out;
   }
+  /** Money already promised: recurring payments that still have to go out before the next payday. */
+  const billsToCome = () => S.recurring.filter((r) => r.type !== 'income').map((r) => ({ r, v: r.amount * dueDates(r, '0000', pEnd(curP())).length })).filter((x) => x.v);
+  /** What can go today without touching money the coming bills need. Works from budgets, or from bank and cash balances if there are none. */
+  function safeToday() {
+    const ym = curP(), days = pDays(ym) - elapsed(ym) + 1, rows = budgetRows(ym), planned = new Set(rows.map((b) => b.cat.id));
+    const bills = sum(billsToCome().filter((x) => !rows.length || planned.has(x.r.categoryId)).map((x) => x.v));
+    const pool = rows.length ? sum(rows.map((b) => b.limit - b.spent)) : sum(S.accounts.filter((a) => a.type === 'bank' || a.type === 'cash').map((a) => accountBalance(a.id)));
+    return { days, bills, left: pool - bills, v: Math.max(0, (pool - bills) / days), known: rows.length > 0 || pool !== 0 };
+  }
+  /** Months until a debt is gone at a fixed monthly payment. Infinity when the payment does not even cover the interest. */
+  const payoffMonths = (left, monthly, rate = 0) => {
+    const i = rate / 1200;
+    if (!(left > 0)) return 0;
+    if (!(monthly > left * i)) return Infinity;
+    return Math.ceil((i ? -Math.log(1 - (left * i) / monthly) / Math.log(1 + i) : left / monthly) - 1e-9);
+  };
+  console.assert(payoffMonths(1200, 100) === 12 && payoffMonths(10000, 888.49, 12) === 12 && payoffMonths(10000, 100, 12) === Infinity, 'payoffMonths');
   console.assert(dueDates({ next: '2026-01-31', freq: 'monthly' }, '2026-02-01', '2026-03-31').join() === '2026-02-28,2026-03-28', 'dueDates');
   /** Payments for one calendar month: logged ones are paid, the rest are due (waiting for a tap) or upcoming. */
   function billsIn(ym) {
@@ -371,8 +396,8 @@
       { id: 'g3', name: 'New laptop', icon: 'laptop', target: 22000, saved: 18700, color: COLORS[0], deadline: '' },
     ];
     base.debts = [
-      { id: 'd1', name: 'Car finance', direction: 'owe', amount: 185000, paid: 62000, due: `${addMonths(curYM(), 1)}-01`, note: 'R4 850 debit order' },
-      { id: 'd2', name: 'Student loan', direction: 'owe', amount: 60000, paid: 38000, due: '', note: '' },
+      { id: 'd1', name: 'Car finance', direction: 'owe', amount: 185000, paid: 62000, due: `${addMonths(curYM(), 1)}-01`, note: 'R4 850 debit order', monthly: 4850, rate: 11.5 },
+      { id: 'd2', name: 'Student loan', direction: 'owe', amount: 60000, paid: 38000, due: '', note: '', monthly: 1500, rate: 9 },
       { id: 'd3', name: 'Thabo — braai money', direction: 'owed', amount: 450, paid: 150, due: '', note: '' },
     ];
     S = base;
@@ -506,16 +531,6 @@
   const catMark = (c) => (c ? `<span class="cat-mark" style="--c:${c.color}">${ci(c.icon, 13)}</span>` : '');
   const KIND_LABEL = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 
-  const ACCENTS = [
-    { id: 'wisely', name: 'Wisely', swatch: '#AD5A3C' },
-    { id: 'ocean', name: 'Ocean', swatch: '#0b84d8' },
-    { id: 'violet', name: 'Violet', swatch: '#6c4dff' },
-    { id: 'sunset', name: 'Sunset', swatch: '#ee6a2c' },
-    { id: 'rose', name: 'Rose', swatch: '#e0457b' },
-    { id: 'gold', name: 'Gold', swatch: '#c48a06' },
-    { id: 'graphite', name: 'Graphite', swatch: '#4a5164' },
-  ];
-
   const NAV = [
     { id: 'home', label: 'Dashboard' }, { id: 'activity', label: 'Transactions' }, { id: 'cards', label: 'My Cards' }, { id: 'budgets', label: 'Budgets' },
     { id: 'goals', label: 'Goals' }, { id: 'reports', label: 'Insights' }, { id: 'settings', label: 'Settings' },
@@ -545,12 +560,13 @@
       <span class="ms-label">${pLabel(ym)}</span>
       <button class="icon-btn" data-act="month" data-key="${key}" data-d="1" aria-label="Next month" ${ym >= curP() ? 'disabled' : ''}>${icon('chevR', 18)}</button></div>`;
   }
-  function delta(cur, prev, goodWhenUp = true) {
+  const sinceLabel = (ym) => (ym === curP() ? 'this time last month' : 'last month');
+  function delta(cur, prev, goodWhenUp = true, since = 'last month') {
     if (!prev) return '';
     const p = ((cur - prev) / Math.abs(prev)) * 100;
-    if (!isFinite(p) || Math.abs(p) < 0.5) return '<span class="delta flat">same as last month</span>';
+    if (!isFinite(p) || Math.abs(p) < 0.5) return `<span class="delta flat">same as ${since}</span>`;
     const up = p > 0, good = up === goodWhenUp;
-    return `<span class="delta ${good ? 'good' : 'bad'}">${icon(up ? 'up' : 'down', 12)}${Math.abs(p).toFixed(0)}% vs last month</span>`;
+    return `<span class="delta ${good ? 'good' : 'bad'}">${icon(up ? 'up' : 'down', 12)}${Math.abs(p).toFixed(0)}% vs ${since}</span>`;
   }
   function header(title, sub = '', right = '') {
     return `<header class="page-head"><div><h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</div><div class="head-right">${right}</div></header>`;
@@ -637,7 +653,7 @@
       <div class="pc-bot"><div><small>${esc(cardName(c))}</small><b>${esc(c.holder || S.settings.name || 'Card holder')}</b></div>${netMark(c.network)}</div>
       </div>`;
   }
-  const cardSpend = (c, ym) => sum(monthTx(ym).filter((t) => t.type === 'expense' && t.cardId === c.id).map((t) => t.amount));
+  const cardSpend = (c, ym, upto) => sum(monthTx(ym, upto).filter((t) => t.type === 'expense' && t.cardId === c.id).map((t) => t.amount));
 
   function viewCards() {
     const cards = S.cards;
@@ -649,7 +665,7 @@
     }
     if (!cardById(UI.card)) UI.card = defaultCard().id;
     const c = cardById(UI.card), a = acct(c.accountId);
-    const ym = curP(), spent = cardSpend(c, ym), prev = cardSpend(c, addMonths(ym, -1));
+    const ym = curP(), spent = cardSpend(c, ym), prev = cardSpend(c, addMonths(ym, -1), sameDay(ym));
     const bal = a ? accountBalance(a.id) : 0;
     const linkedTx = sortTx(S.txns.filter((t) => t.cardId === c.id)).slice(0, 8);
     const byCat = {};
@@ -681,7 +697,7 @@
           ${c.isDefault ? '' : `<button class="btn ghost sm" data-act="default-card" data-id="${c.id}">Make default</button>`}</div>
       </section>
       <section class="card span-5"><div class="card-h"><h2>Spending this month</h2><span class="muted sm">${pLabel(ym)}</span></div>
-        <div class="big-num exp" data-count="${spent}">${fmt(spent)}</div>${delta(spent, prev, false)}
+        <div class="big-num exp" data-count="${spent}">${fmt(spent)}</div>${delta(spent, prev, false, sinceLabel(ym))}
         ${topCats.length ? `<div class="cd-cats">${topCats.map((x) => `<div class="bl"><div class="bl-top"><span>${catMark(x.c)}${esc(x.c.name)}</span><span>${fmtW(x.v)}</span></div>${bar(x.v / topCats[0].v, 'var(--expense)')}</div>`).join('')}</div>` : '<p class="muted sm">No spending linked to this card yet this month.</p>'}
       </section>
       <section class="card span-12"><div class="card-h"><h2>Recent transactions on this card</h2><a class="link" href="#/activity" data-act="filter-card" data-id="${c.id}">See all</a></div>
@@ -789,7 +805,7 @@
     </div>`;
   }
 
-  /* ---------- cash flow: income, expenses and profit over 7 days to a year ---------- */
+  /* ---------- cash flow: income, expenses and what is left over, from 7 days to a year ---------- */
   const FLOW = { 7: '7D', 30: '30D', 90: '90D', 365: '1Y' };
   function cashFlow(range) {
     const end = parseD(today());
@@ -827,31 +843,45 @@
   }
 
   function statCard(o) {
-    return `<section class="card span-3 stat ${o.tone}" style="--i:${o.i}">
+    return `<section class="card ${o.cls || 'span-3'} stat ${o.tone}" style="--i:${o.i}">
       <div class="stat-top"><span class="stat-ico">${ci(o.icon, 20)}</span><span class="stat-l">${o.label}</span></div>
-      <div class="stat-v" ${o.count != null ? `data-count="${o.count}" ${o.pct ? 'data-fmt="pct"' : ''}` : ''}>${o.text}</div>
+      <div class="stat-v" ${o.count != null ? `data-count="${o.count}" ${o.unit ? `data-fmt="${o.unit}"` : ''}` : ''}>${o.text}</div>
       <div class="stat-sub">${o.sub || ''}</div>
       ${o.spark ? `<div class="stat-spark">${o.spark}</div>` : ''}${o.extra || ''}</section>`;
   }
 
+  /** The first card on Home. This month: safe to spend today. An earlier month: what was left over. */
+  function safeCard(ym, T) {
+    const facts = (rows) => `<div class="safe-facts">${rows.map(([l, v, c]) => `<div><span>${l}</span><b class="${c || ''}">${v}</b></div>`).join('')}</div>`;
+    const base = { i: 0, tone: 'green', icon: 'wallet', cls: 'span-12 safe-card' };
+    if (ym !== curP()) return statCard({ ...base, label: 'Left over', count: T.net, text: fmt(T.net), sub: pLabel(ym), extra: facts([['Income', fmtW(T.inc)], ['Spent', fmtW(T.exp)], ['Kept', T.inc ? `${Math.round((T.net / T.inc) * 100)}%` : '—']]) });
+    const s = safeToday();
+    if (!s.known) {
+      const canSetup = !S.txns.length && !S.recurring.length && S.accounts.length;
+      return statCard({ ...base, label: 'Safe to spend today', text: '—', sub: canSetup ? 'Add your pay, payday and bills, and Wisely works this out for you.' : 'Set monthly limits, and Wisely works this out for you.',
+        extra: `<div class="btn-row"><button class="btn primary sm" data-act="${canSetup ? 'setup' : 'edit-budgets'}">${canSetup ? 'Quick setup' : 'Set budgets'}</button></div>` });
+    }
+    const days = `${s.days} day${s.days === 1 ? '' : 's'} ${payday() === 1 ? `left in ${monthLabel(ym, 'long', false)}` : 'until payday'}`;
+    return statCard({ ...base, label: 'Safe to spend today', count: s.v, text: fmt(s.v), sub: s.left < 0 ? `<span class="neg">${fmtW(-s.left)} short for the bills still to come</span>, ${days}` : `after bills, ${days}`,
+      extra: facts([['Income', fmtW(T.inc)], ['Bills to come', fmtW(s.bills)], ['Left after bills', fmtW(s.left), s.left < 0 ? 'neg' : '']]) });
+  }
+
   function viewHome() {
-    const ym = UI.month, prevYM = addMonths(ym, -1), T = totals(ym), P = totals(prevYM);
-    const isCur = ym === curP();
+    const ym = UI.month, then = sameDay(ym), since = sinceLabel(ym), T = totals(ym), P = totals(addMonths(ym, -1), then);
+    const isCur = ym === curP(), empty0 = !S.txns.length;
     const m6 = lastMonths(6, ym);
-    const nw = netWorth(monthEnd(ym)), nwPrev = netWorth(pEnd(prevYM));
+    const nw = netWorth(monthEnd(ym)), nwPrev = netWorth(then);
     const savIds = S.accounts.filter((a) => a.type === 'savings' || a.type === 'invest').map((a) => a.id);
     const savAt = (d) => sum(savIds.map((id) => accountBalance(id, d)));
     const gSaved = sum(S.goals.map((g) => g.saved)), gTarget = sum(S.goals.map((g) => g.target));
-    const savings = savIds.length ? savAt(monthEnd(ym)) : gSaved, savPrev = savIds.length ? savAt(pEnd(prevYM)) : 0;
+    const savings = savIds.length ? savAt(monthEnd(ym)) : gSaved, savPrev = savIds.length ? savAt(then) : 0;
     const gPct = gTarget ? clamp(gSaved / gTarget, 0, 1) : 0;
     const pend = pendingRec();
     const ct = catTotals(ym);
     const items = Object.entries(ct).map(([id, v]) => ({ id, v, c: cat(id) })).filter((x) => x.c).sort((a, b) => b.v - a.v);
     const brs = budgetRows(ym).sort((a, b) => b.pct - a.pct);
-    const budgetTotal = sum(brs.map((b) => b.limit)), budgetSpent = sum(brs.map((b) => Math.min(b.spent, b.limit * 10)));
     const daysLeft = isCur ? pDays(ym) - elapsed(ym) + 1 : 0;
-    const safe = isCur && budgetTotal ? Math.max(0, (budgetTotal - budgetSpent) / daysLeft) : null;
-    const recent = sortTx(monthTx(ym)).slice(0, 6);
+    const recent = sortTx(monthTx(ym)).slice(0, 5);
     const hour = new Date().getHours();
     const hi = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${S.settings.name ? ', ' + esc(S.settings.name) : ''}`;
     const dateLine = new Date().toLocaleDateString(document.documentElement.lang || undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -859,17 +889,17 @@
     const flow = cashFlow(range);
     const fIn = sum(flow.inc), fOut = sum(flow.exp);
     const dc = defaultCard();
-    const soon = upcomingBills(30), soonTotal = sum(soon.map((x) => x.r.amount));
+    const soon = upcomingBills(30);
 
     mount = () => {
       const el = $('#flowChart');
       if (el) Charts.bars(el, {
         labels: flow.labels, tipLabels: flow.tips,
         series: [{ name: 'Income', color: 'var(--income)', values: flow.inc }, { name: 'Expenses', color: 'var(--expense)', values: flow.exp }],
-        tipExtra: (i) => `<div class="tip-row tip-sep">Profit<b>${fmt(flow.net[i])}</b></div>`,
+        tipExtra: (i) => `<div class="tip-row tip-sep">Left over<b>${fmt(flow.net[i])}</b></div>`,
         fmt, fmtAxis: fmtC, height: 250, aria: `Income and expenses for the last ${FLOW[range]}`,
       });
-      countUps($('.flow-sum'), true); // totals roll up on every period switch, not only on first load
+      if (el) countUps($('.flow-sum'), true); // totals roll up on every period switch, not only on first load
       const dn = $('#homeDonut');
       if (dn) {
         const top = items.slice(0, 6), rest = sum(items.slice(6).map((x) => x.v));
@@ -893,33 +923,27 @@
     const sub = `${dateLine} · ${payday() === 1 ? `Here's your financial overview for ${monthLabel(ym)}.` : `Pay month ${pLabel(ym)}${isCur ? ` · ${daysLeft} day${daysLeft === 1 ? '' : 's'} to payday` : ''}`}`;
     return `<header class="page-head dash-head"><div><h1>${hi} ${sampleTag()}</h1><p class="sub">${sub}</p></div><div class="head-right">${monthSwitch()}${topBar()}</div></header>
     <div class="grid">
-      ${statCard({ i: 0, tone: 'green', icon: 'wallet', label: 'Total balance', count: nw, text: fmt(nw), sub: delta(nw, nwPrev, true) || `${S.accounts.length} accounts`, spark: Charts.spark(m6.map((m) => netWorth(monthEnd(m))), 'var(--income)', 220, 40) })}
-      ${statCard({ i: 1, tone: 'blue', icon: 'withdraw', label: isCur ? 'This month\'s spending' : 'Spending', count: T.exp, text: fmt(T.exp), sub: delta(T.exp, P.exp, false) || 'No spending last month', spark: Charts.spark(m6.map((m) => totals(m).exp), 'var(--expense)', 220, 40) })}
-      ${statCard({ i: 2, tone: 'green', icon: 'piggy', label: 'Total savings', count: savings, text: fmt(savings), sub: savIds.length ? delta(savings, savPrev, true) || 'Savings accounts' : 'Saved across your goals', spark: savIds.length ? Charts.spark(m6.map((m) => savAt(monthEnd(m))), 'var(--income)', 220, 40) : '' })}
-      ${statCard({ i: 3, tone: 'blue', icon: 'target', label: 'Goals progress', count: gPct * 100, pct: true, text: `${Math.round(gPct * 100)}%`, sub: gTarget ? `${fmtW(gSaved)} of ${fmtW(gTarget)}` : '<a href="#/goals" class="link">Set a goal</a>', extra: gTarget ? `<div class="stat-bar">${bar(gPct, 'var(--expense)', 'fat')}</div>` : '' })}
+      ${safeCard(ym, T)}
+      ${empty0 ? '' : `${statCard({ i: 1, tone: 'green', icon: 'landmark', label: 'Total balance', count: nw, unit: 'w', text: fmtW(nw), sub: delta(nw, nwPrev, true, since) || `${S.accounts.length} accounts`, spark: Charts.spark(m6.map((m) => netWorth(monthEnd(m))), 'var(--income)', 220, 40) })}
+      ${statCard({ i: 2, tone: 'blue', icon: 'withdraw', label: 'Spent this month', count: T.exp, unit: 'w', text: fmtW(T.exp), sub: delta(T.exp, P.exp, false, since) || 'Nothing to compare yet', spark: Charts.spark(m6.map((m) => totals(m).exp), 'var(--expense)', 220, 40) })}
+      ${statCard({ i: 3, tone: 'green', icon: 'piggy', label: 'Total savings', count: savings, unit: 'w', text: fmtW(savings), sub: savIds.length ? delta(savings, savPrev, true, since) || 'Savings accounts' : 'Saved across your goals', spark: savIds.length ? Charts.spark(m6.map((m) => savAt(monthEnd(m))), 'var(--income)', 220, 40) : '' })}
+      ${statCard({ i: 4, tone: 'blue', icon: 'target', label: 'Goals progress', count: gPct * 100, unit: 'pct', text: `${Math.round(gPct * 100)}%`, sub: gTarget ? `${fmtW(gSaved)} of ${fmtW(gTarget)}` : '<a href="#/goals" class="link">Set a goal</a>', extra: gTarget ? `<div class="stat-bar">${bar(gPct, 'var(--expense)', 'fat')}</div>` : '' })}`}
 
-      <div class="tiles span-12">
-        <div class="tile"><span>Income this month</span><b class="pos" data-count="${T.inc}">${fmt(T.inc)}</b></div>
-        <div class="tile"><span>Saved this month</span><b class="${T.net < 0 ? 'neg' : ''}" data-count="${T.net}">${fmt(T.net)}</b><small>income minus spending</small></div>
-        <div class="tile"><span>Monthly spending limit</span>${budgetTotal ? `<b data-count="${budgetTotal}">${fmt(budgetTotal)}</b><small>${budgetTotal >= budgetSpent ? `${fmtW(budgetTotal - budgetSpent)} left` : `${fmtW(budgetSpent - budgetTotal)} over`}</small>` : '<b>—</b><small><a href="#/budgets" class="link">Set budgets</a></small>'}</div>
-        <div class="tile"><span>Bills in the next 30 days</span><b data-count="${soonTotal}">${fmt(soonTotal)}</b><small>${soon.length} payment${soon.length === 1 ? '' : 's'}</small></div>
-      </div>
-
-      ${backupNudge()}
       ${pend.length ? `<section class="card span-12 pending"><div class="card-h"><h2>Waiting for you</h2><span class="pill warn">${pend.length} due</span></div>
         ${pend.map((r) => `<div class="pend-row">${brandOf(r.name) ? brandIco(brandOf(r.name)) : catIco(cat(r.categoryId)?.icon || 'repeat', cat(r.categoryId)?.color || COLORS[11])}
           <div class="tx-main"><span class="tx-title">${esc(r.name)}</span><span class="tx-sub">Due ${fmtDate(r.next)} · ${FREQ[r.freq]}</span></div>
           <b class="tx-amt ${r.type}">${fmt(r.amount)}</b>
           <div class="pend-btns"><button class="btn ghost sm" data-act="skip-rec" data-id="${r.id}">Skip</button><button class="btn primary sm" data-act="confirm-rec" data-id="${r.id}">Confirm</button></div></div>`).join('')}
       </section>` : ''}
+      ${backupNudge()}
 
-      <section class="card span-8 flow"><div class="card-h"><div><h2>Cash flow overview</h2>
+      ${empty0 ? '' : `<section class="card span-8 flow"><div class="card-h"><div><h2>Cash flow overview</h2>
           <span class="legend-inline"><i style="background:var(--income)"></i>Income <i style="background:var(--expense)"></i>Expenses</span></div>
         <div class="seg sm" role="group" aria-label="Period">${Object.entries(FLOW).map(([n, l]) => `<button class="${range === +n ? 'on' : ''}" data-act="flow" data-n="${n}" aria-pressed="${range === +n}">${l}</button>`).join('')}</div></div>
         <div id="flowChart" class="chart-box"></div>
-        <div class="flow-sum"><div><span>Income</span><b class="pos" data-count="${fIn}">${fmt(fIn)}</b></div><div><span>Expenses</span><b class="exp" data-count="${fOut}">${fmt(fOut)}</b></div><div><span>Profit</span><b class="${fIn - fOut < 0 ? 'neg' : ''}" data-count="${fIn - fOut}">${fmt(fIn - fOut)}</b></div></div></section>
+        <div class="flow-sum"><div><span>Income</span><b class="pos" data-count="${fIn}">${fmt(fIn)}</b></div><div><span>Expenses</span><b class="exp" data-count="${fOut}">${fmt(fOut)}</b></div><div><span>Left over</span><b class="${fIn - fOut < 0 ? 'neg' : ''}" data-count="${fIn - fOut}">${fmt(fIn - fOut)}</b></div></div></section>`}
 
-      <section class="card span-4 dash-full"><div class="card-h"><h2>Your goals</h2><a href="#/goals" class="link">View all</a></div>
+      <section class="card ${empty0 ? 'span-12' : 'span-4'} dash-full wide-only"><div class="card-h"><h2>Your goals</h2><a href="#/goals" class="link">View all</a></div>
         ${S.goals.length ? `<div class="goal-list">${S.goals.slice(0, 4).map((g) => { const p = g.target ? clamp(g.saved / g.target, 0, 1) : 0; return `<a class="gl-row" href="#/goals"><span class="gl-ico" style="--c:${g.color}">${ci(g.icon, 18)}</span><span class="gl-main"><b>${esc(g.name)}</b><small>${fmtW(g.saved)} / ${fmtW(g.target)}</small>${bar(p, 'var(--income)')}</span><span class="gl-pct">${Math.round(p * 100)}%</span></a>`; }).join('')}</div>`
           : empty('target', 'No goals yet', 'Save toward a holiday, an emergency fund or a new car.', '<button class="btn primary sm" data-act="add-goal">Create a goal</button>')}</section>
 
@@ -930,15 +954,13 @@
         ${soon.length ? `<ol class="timeline">${soon.slice(0, 5).map(({ date, r }) => `<li><span class="tl-date"><b>${parseD(date).getDate()}</b>${parseD(date).toLocaleString(document.documentElement.lang || undefined, { month: 'short' })}</span><span class="tl-name">${catMark(cat(r.categoryId))}${esc(r.name)}</span><b class="tx-amt ${r.type}">${fmt(r.amount)}</b></li>`).join('')}</ol>` : empty('calendar', 'No bills coming up', 'Add rent, debit orders and subscriptions to see them here.', '<button class="btn primary sm" data-act="add-rec">Add a bill</button>')}</section>
 
       <section class="card span-7"><div class="card-h"><h2>Budgets</h2><a href="#/budgets" class="link">All budgets</a></div>
-        ${brs.length ? `${safe != null ? `<div class="safe"><span>Safe to spend today</span><b data-count="${safe}">${fmt(safe)}</b><small>${daysLeft} day${daysLeft === 1 ? '' : 's'} ${payday() === 1 ? `left in ${monthLabel(ym, 'long', false)}` : 'until payday'}</small></div>` : ''}
-          ${brs.slice(0, 4).map((b) => budgetLine(b)).join('')}`
-        : empty('target', 'No budgets yet', 'Set monthly limits so you know what is left before you buy.', '<button class="btn primary sm" data-act="edit-budgets">Set budgets</button>')}</section>
+        ${brs.length ? brs.slice(0, 4).map((b) => budgetLine(b)).join('') : empty('target', 'No budgets yet', 'Set monthly limits so you know what is left before you buy.', '<button class="btn primary sm" data-act="edit-budgets">Set budgets</button>')}</section>
 
-      <section class="card span-5 my-card"><div class="card-h"><h2>My cards</h2><a href="#/cards" class="link">${S.cards.length ? 'Manage' : 'Add a card'}</a></div>
+      <section class="card span-5 my-card wide-only"><div class="card-h"><h2>My cards</h2><a href="#/cards" class="link">${S.cards.length ? 'Manage' : 'Add a card'}</a></div>
         ${dc ? `<a href="#/cards" class="mc-face">${cardFace(dc)}</a><div class="mc-stats"><div><span>Spent this month</span><b class="exp">${fmt(cardSpend(dc, curP()))}</b></div><div><span>${esc(acct(dc.accountId)?.name || 'Balance')}</span><b>${fmt(acct(dc.accountId) ? accountBalance(dc.accountId) : 0)}</b></div></div>`
           : empty('card', 'Your digital wallet', 'Add your bank cards to see balances and spending per card.', '<button class="btn primary sm" data-act="add-card">Add a card</button>')}</section>
 
-      <section class="card span-12"><div class="card-h"><h2>Where it went</h2><a href="#/reports" class="link">Insights</a></div>
+      <section class="card span-12 wide-only"><div class="card-h"><h2>Where it went</h2><a href="#/reports" class="link">Insights</a></div>
         ${items.length ? `<div class="donut-row"><div id="homeDonut"></div><ul class="legend" id="homeLegend">${legend}</ul></div>` : empty('receipt', 'No spending yet', 'Add an expense and it shows up here.')}</section>
     </div>`;
   }
@@ -1014,7 +1036,6 @@
     const unbudgeted = catsOf('expense').filter((c) => !(S.budgets[c.id] > 0) && spent[c.id] > 0).map((c) => ({ c, v: spent[c.id] })).sort((a, b) => b.v - a.v);
     const total = sum(rows.map((r) => r.limit)), used = sum(rows.map((r) => r.spent));
     const isCur = ym === curP();
-    const dLeft = isCur ? pDays(ym) - elapsed(ym) + 1 : 0;
     const projected = sum(rows.map((r) => r.projected));
     const pct = total ? used / total : 0;
     const ringColor = pct > 1 ? 'var(--danger)' : projected > total ? 'var(--warn)' : 'var(--accent)';
@@ -1032,11 +1053,11 @@
     return `${header('Budgets', 'Know what is left before you buy, not after.', `${monthSwitch()}<button class="btn primary sm" data-act="edit-budgets">${icon('edit', 16)} Edit</button>`)}
     ${rows.length ? `<div class="grid">
       <section class="card span-5 budget-sum">
-        <div class="big-ring">${Charts.ring(pct, ringColor, 168, 14)}<div class="br-c"><b data-count="${Math.max(0, total - used)}">${fmtW(Math.max(0, total - used))}</b><span>${used > total ? 'over budget' : 'left to spend'}</span></div></div>
+        <div class="big-ring">${Charts.ring(pct, ringColor, 168, 14)}<div class="br-c"><b data-count="${Math.max(0, total - used)}">${fmtW(Math.max(0, total - used))}</b><span>${used > total ? 'over budget' : 'left in budgets'}</span></div></div>
         <div class="bs-stats">
           <div><span>Budgeted</span><b>${fmtW(total)}</b></div>
           <div><span>Spent</span><b>${fmtW(used)}</b></div>
-          ${isCur ? `<div><span>Per day left</span><b>${fmtW(Math.max(0, (total - used) / dLeft))}</b></div><div><span>Projected</span><b class="${projected > total ? 'neg' : ''}">${fmtW(projected)}</b></div>` : ''}
+          ${isCur ? `<div><span>Safe per day</span><b>${fmtW(safeToday().v)}</b></div><div><span>Projected</span><b class="${projected > total ? 'neg' : ''}">${fmtW(projected)}</b></div>` : ''}
         </div>
         ${isCur ? `<div class="time-track"><div class="tt-bar">${bar(pct, ringColor)}<span class="tt-marker" style="left:${(timePct * 100).toFixed(1)}%"></span></div><small>Marker shows how far through the ${payday() === 1 ? 'month' : 'pay month'} you are. Stay left of it and you are on track.</small></div>` : ''}
       </section>
@@ -1051,15 +1072,17 @@
     const months = lastMonths(UI.range);
     const T = months.map(totals);
     const inc = T.map((t) => r2(t.inc)), exp = T.map((t) => r2(t.exp)), net = T.map((t) => r2(t.net));
-    const withData = T.filter((t) => t.inc || t.exp);
+    const active = months.map((m, i) => ({ m, ...T[i] })).filter((t) => t.inc || t.exp);
+    const finished = active.filter((t) => t.m !== curP());
+    const withData = finished.length ? finished : active; // a running month has pay in but few bills out, which flatters every average
     const avgInc = withData.length ? sum(withData.map((t) => t.inc)) / withData.length : 0;
     const avgExp = withData.length ? sum(withData.map((t) => t.exp)) / withData.length : 0;
-    const totInc = sum(inc), totNet = sum(net);
+    const totInc = sum(withData.map((t) => t.inc)), totNet = sum(withData.map((t) => t.net));
     const rate = totInc > 0 ? (totNet / totInc) * 100 : 0;
-    const best = withData.length ? months[net.indexOf(Math.max(...net))] : null;
+    const best = withData.length ? withData.reduce((a, b) => (b.net > a.net ? b : a)).m : null;
 
     const rm = UI.reportMonth;
-    const ct = catTotals(rm), pt = catTotals(addMonths(rm, -1));
+    const ct = catTotals(rm), pt = catTotals(addMonths(rm, -1), 'expense', sameDay(rm));
     const catItems = Object.entries(ct).map(([id, v]) => ({ c: cat(id), v, p: pt[id] || 0 })).filter((x) => x.c).sort((a, b) => b.v - a.v);
     const rangeTotals = {};
     months.forEach((m) => Object.entries(catTotals(m)).forEach(([id, v]) => (rangeTotals[id] = (rangeTotals[id] || 0) + v)));
@@ -1096,7 +1119,7 @@
       <div class="tiles span-12">
         <div class="tile"><span>Avg monthly income</span><b data-count="${avgInc}">${fmtW(avgInc)}</b></div>
         <div class="tile"><span>Avg monthly spend</span><b data-count="${avgExp}">${fmtW(avgExp)}</b></div>
-        <div class="tile"><span>Savings rate</span><b class="${rate < 0 ? 'neg' : 'pos'}" data-count="${rate}" data-fmt="pct">${rate.toFixed(0)}%</b></div>
+        <div class="tile"><span>Savings rate</span><b class="${rate < 0 ? 'neg' : 'pos'}" data-count="${rate}" data-fmt="pct">${rate.toFixed(0)}%</b>${finished.length ? '<small>finished months only</small>' : ''}</div>
         <div class="tile"><span>Best month</span><b>${best ? (payday() === 1 ? monthLabel(best, 'short') : pLabel(best)) : '—'}</b></div>
       </div>
       ${notes.length ? `<section class="card span-12 obs"><div class="card-h"><h2>${ci('sparkles', 18)} What we noticed</h2><span class="muted sm">${pLabel(rm)}</span></div><ul class="obs-list">${notes.map((n, i) => `<li class="${n.tone}" style="--i:${i}"><span class="obs-ico">${ci(n.ico, 16)}</span><span>${n.html}</span></li>`).join('')}</ul></section>` : ''}
@@ -1131,15 +1154,15 @@
   /** Short, honest observations from the numbers already on screen. */
   function observations(ym, months, avgExp) {
     const out = [];
-    const T = totals(ym), P = totals(addMonths(ym, -1));
-    const ct = catTotals(ym), pt = catTotals(addMonths(ym, -1));
-    const isCur = ym === curP();
+    const isCur = ym === curP(), since = sinceLabel(ym), last = addMonths(ym, -1);
+    const T = totals(ym), P = totals(last, sameDay(ym));
+    const ct = catTotals(ym), pt = catTotals(last, 'expense', sameDay(ym));
     if (T.exp && P.exp) {
       const d = ((T.exp - P.exp) / P.exp) * 100;
-      if (Math.abs(d) >= 3) out.push({ ico: d > 0 ? 'trendUp' : 'check', tone: d > 0 ? 'blue' : 'green', html: `You spent <b>${Math.abs(d).toFixed(0)}% ${d > 0 ? 'more' : 'less'}</b> than last month (${fmtW(T.exp)} vs ${fmtW(P.exp)})${isCur ? ' so far' : ''}.` });
+      if (Math.abs(d) >= 3) out.push({ ico: d > 0 ? 'trendUp' : 'check', tone: d > 0 ? 'blue' : 'green', html: `You spent <b>${Math.abs(d).toFixed(0)}% ${d > 0 ? 'more' : 'less'}</b> than ${since} (${fmtW(T.exp)} vs ${fmtW(P.exp)}).` });
     }
     const moves = Object.keys({ ...ct, ...pt }).map((id) => ({ c: cat(id), d: (ct[id] || 0) - (pt[id] || 0) })).filter((x) => x.c && Math.abs(x.d) >= 200).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
-    if (moves[0]) out.push({ ico: moves[0].d > 0 ? 'alert' : 'check', tone: moves[0].d > 0 ? 'blue' : 'green', html: `Biggest change: <b>${esc(moves[0].c.name)}</b> is ${moves[0].d > 0 ? 'up' : 'down'} ${fmtW(Math.abs(moves[0].d))} on last month.` });
+    if (moves[0]) out.push({ ico: moves[0].d > 0 ? 'alert' : 'check', tone: moves[0].d > 0 ? 'blue' : 'green', html: `Biggest change: <b>${esc(moves[0].c.name)}</b> is ${moves[0].d > 0 ? 'up' : 'down'} ${fmtW(Math.abs(moves[0].d))} on ${since}.` });
     // Unusual: a one-off purchase at least 3× what is normal for its category (needs 4+ other purchases to compare against).
     const hist = S.txns.filter((t) => t.type === 'expense' && !t.recurringId && periodOf(t.date) >= months[0]);
     const odd = monthTx(ym).filter((t) => t.type === 'expense' && !t.recurringId).map((t) => {
@@ -1149,9 +1172,11 @@
     if (odd) out.push({ ico: 'alert', tone: 'blue', html: `Unusual: <b>${esc(odd.t.note || cat(odd.t.categoryId)?.name || 'One purchase')}</b> at ${fmtW(odd.t.amount)} is about ${Math.round(odd.t.amount / odd.avg)}× your usual ${esc(cat(odd.t.categoryId)?.name || '')} purchase.` });
     const subs = S.recurring.filter(isSub);
     if (subs.length) out.push({ ico: 'tv', tone: 'blue', html: `Your ${subs.length} subscription${subs.length === 1 ? ' adds' : 's add'} up to <b>${fmtW(sum(subs.map((r) => perMonth(r.amount, r.freq))) * 12)} a year</b>. Cancelling one you rarely use is the easiest saving.` });
-    if (T.inc > 0) {
-      const rate = (T.net / T.inc) * 100;
-      out.push({ ico: rate >= 20 ? 'piggy' : rate >= 0 ? 'coins' : 'alert', tone: rate >= 0 ? 'green' : 'blue', html: rate >= 0 ? `You kept <b>${rate.toFixed(0)}%</b> of your income this month${rate >= 20 ? ' — that\'s a strong savings rate.' : '. Aiming for 20% builds a cushion fast.'}` : `You spent <b>${fmtW(-T.net)} more</b> than you earned this month.` });
+    // Only a finished month can say how much was kept: early in the month the pay is in and the bills are not out yet.
+    const K = isCur ? totals(last) : T, when = isCur ? 'last month' : 'this month';
+    if (K.inc > 0) {
+      const rate = (K.net / K.inc) * 100;
+      out.push({ ico: rate >= 20 ? 'piggy' : rate >= 0 ? 'coins' : 'alert', tone: rate >= 0 ? 'green' : 'blue', html: rate >= 0 ? `You kept <b>${rate.toFixed(0)}%</b> of your income ${when}${rate >= 20 ? ' — that\'s a strong savings rate.' : '. Aiming for 20% builds a cushion fast.'}` : `You spent <b>${fmtW(-K.net)} more</b> than you earned ${when}.` });
     }
     const top = Object.entries(ct).sort((a, b) => b[1] - a[1])[0];
     if (top && T.exp) out.push({ ico: cat(top[0])?.icon || 'pie', tone: 'blue', html: `<b>${esc(cat(top[0])?.name || 'One category')}</b> is your biggest cost at ${Math.round((top[1] / T.exp) * 100)}% of spending.` });
@@ -1159,7 +1184,8 @@
     S.txns.forEach((t) => { if (t.type === 'expense' && periodOf(t.date) >= months[0]) dow[parseD(t.date).getDay()] += t.amount; });
     if (sum(dow)) { const i = dow.indexOf(Math.max(...dow)); out.push({ ico: 'calendar', tone: 'blue', html: `You spend the most on <b>${new Date(2024, 0, 7 + i).toLocaleDateString(document.documentElement.lang || undefined, { weekday: 'long' })}s</b>.` }); }
     if (isCur && avgExp > 0 && elapsed(ym) >= 5) {
-      const proj = (T.exp / elapsed(ym)) * pDays(ym);
+      const logged = sum(monthTx(ym).filter((t) => t.type === 'expense' && t.recurringId).map((t) => t.amount));
+      const proj = logged + ((T.exp - logged) / elapsed(ym)) * pDays(ym) + sum(billsToCome().filter((x) => x.r.type === 'expense').map((x) => x.v));
       out.push({ ico: proj > avgExp ? 'trendUp' : 'check', tone: proj > avgExp ? 'blue' : 'green', html: `At this pace you'll spend about <b>${fmtW(proj)}</b> this month, ${proj > avgExp ? 'above' : 'below'} your ${UI.range}-month average of ${fmtW(avgExp)}.` });
     }
     const over = budgetRows(ym).filter((b) => b.spent > b.limit);
@@ -1213,7 +1239,7 @@
     const subRow = (r) => `<button class="tx" data-act="edit-rec" data-id="${r.id}">${billIco(r.name, r.categoryId)}
       <span class="tx-main"><span class="tx-title">${esc(r.name)}</span><span class="tx-sub">${FREQ[r.freq]} · next payment ${fmtDate(r.next)}</span></span>
       <span class="sub-cost">${fmt(perMonth(r.amount, r.freq))}<small>${fmtW(perMonth(r.amount, r.freq) * 12)} a year</small></span></button>`;
-    return `${header('Bills & subscriptions', 'Everything that repeats: rent, subscriptions, debit orders and paydays.', `<button class="btn primary sm" data-act="add-rec">${ci('plus', 16)} Recurring</button>`)}
+    return `${header('Bills & subscriptions', 'Everything that repeats: rent, subscriptions, debit orders and paydays.', `${S.recurring.some((r) => r.type !== 'income') ? `<button class="btn ghost sm" data-act="bills-ics">${ci('calendar', 16)} Add to calendar</button>` : ''}<button class="btn primary sm" data-act="add-rec">${ci('plus', 16)} Recurring</button>`)}
     ${list.length ? `<div class="grid">
       <div class="tiles span-12"><div class="tile"><span>Fixed costs / month</span><b class="neg" data-count="${mExp}">${fmt(mExp)}</b></div>
         <div class="tile"><span>Subscriptions / month</span><b data-count="${mSub}">${fmt(mSub)}</b><small>${fmtW(mSub * 12)} a year · ${subs.length} active</small></div>
@@ -1259,17 +1285,26 @@
     const owe = S.debts.filter((d) => d.direction === 'owe'), owed = S.debts.filter((d) => d.direction === 'owed');
     const left = (d) => Math.max(0, d.amount - d.paid);
     mount = null;
+    const by = (n) => monthLabel(addMonths(curYM(), n), 'short');
+    const plan = (d) => {
+      if (!d.monthly) return `<a href="#" class="link" data-act="edit-debt" data-id="${d.id}">Add your monthly payment</a> to see when it is paid off.`;
+      const n = payoffMonths(left(d), d.monthly, d.rate);
+      if (n === Infinity) return `<span class="neg">${fmtW(d.monthly)} a month only covers the interest. It takes more than ${fmtW(Math.ceil((left(d) * d.rate) / 1200))} to clear this debt.</span>`;
+      return `Paid off around <b>${by(n)}</b> at ${fmtW(d.monthly)} a month${d.rate ? ` and ${d.rate}% interest` : ''}.`;
+    };
+    const open = owe.filter((d) => left(d) > 0), all = Math.max(...open.map((d) => (d.monthly ? payoffMonths(left(d), d.monthly, d.rate) : Infinity)));
     const card = (d) => {
       const p = d.amount ? d.paid / d.amount : 0, done = p >= 1;
       return `<div class="debt${done ? ' done' : ''}"><div class="debt-top"><div><b>${esc(d.name)}</b><span>${d.due && !done ? `Next due ${fmtDate(d.due)}` : done ? 'Paid off' : esc(d.note || '')}</span></div>
         <div class="debt-amt"><b>${fmt(left(d))}</b><span>left of ${fmtW(d.amount)}</span></div></div>
         ${bar(p, d.direction === 'owe' ? 'var(--accent)' : 'var(--income)')}
+        ${d.direction === 'owe' && !done ? `<p class="debt-plan">${plan(d)}</p>` : ''}
         <div class="debt-btns"><button class="btn ghost sm" data-act="edit-debt" data-id="${d.id}">Edit</button>${done ? '' : `<button class="btn primary sm" data-act="pay-debt" data-id="${d.id}">${d.direction === 'owe' ? 'Record payment' : 'Record repayment'}</button>`}</div></div>`;
     };
     return `${header('Debts', 'Loans you are paying off and money people owe you.', `<button class="btn primary sm" data-act="add-debt">${ci('plus', 16)} Debt</button>`)}
     ${S.debts.length ? `<div class="grid">
       <div class="tiles span-12"><div class="tile"><span>You owe</span><b class="neg" data-count="${sum(owe.map(left))}">${fmt(sum(owe.map(left)))}</b></div><div class="tile"><span>Owed to you</span><b class="pos" data-count="${sum(owed.map(left))}">${fmt(sum(owed.map(left)))}</b></div>
-        <div class="tile"><span>Paid off so far</span><b data-count="${sum(owe.map((d) => d.paid))}">${fmt(sum(owe.map((d) => d.paid)))}</b></div><div class="tile"><span>Open debts</span><b>${S.debts.filter((d) => left(d) > 0).length}</b></div></div>
+        <div class="tile"><span>Paid off so far</span><b data-count="${sum(owe.map((d) => d.paid))}">${fmt(sum(owe.map((d) => d.paid)))}</b></div><div class="tile">${open.length && isFinite(all) ? `<span>Debt-free around</span><b>${by(all)}</b>` : `<span>Open debts</span><b>${S.debts.filter((d) => left(d) > 0).length}</b>`}</div></div>
       <section class="card span-6"><div class="card-h"><h2>I owe</h2></div>${owe.length ? owe.map(card).join('') : '<p class="muted">Nothing — nice.</p>'}</section>
       <section class="card span-6"><div class="card-h"><h2>Owed to me</h2></div>${owed.length ? owed.map(card).join('') : '<p class="muted">No one owes you money.</p>'}</section>
     </div>` : `<div class="card">${empty('users', 'No debts tracked', 'Track a loan you are paying down, or money a friend owes you.', '<button class="btn primary" data-act="add-debt">Add a debt</button>')}</div>`}`;
@@ -1324,26 +1359,24 @@
         <label class="field"><span>Currency</span><select id="setCur">${CURRENCIES.map((c) => `<option ${S.settings.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label class="field"><span>Payday</span><select id="setPay">${Array.from({ length: 28 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${payday() === d ? 'selected' : ''}>${d === 1 ? '1st — use calendar months' : `The ${ordinal(d)} of each month`}</option>`).join('')}</select>
           <small class="muted">Your budget month runs from payday to the day before the next one. Pick 1st for normal calendar months.</small></label>
-        <div class="field"><span>Look</span><div class="accent-row" role="radiogroup" aria-label="Look">${Object.entries(LOOKS).map(([k, v]) => `<button class="accent-sw${look() === k ? ' on' : ''}" role="radio" aria-checked="${look() === k}" data-act="look" data-l="${k}" style="--sw:${v.sw}"><span style="background:${v.fill}"></span><em>${v.name}</em></button>`).join('')}</div></div>
-        ${LOOKS[look()].mode ? `<p class="hint">${LOOKS[look()].name} is always ${LOOKS[look()].mode}. Dusk and Warm neutral can switch between light and dark.</p>` : `<div class="field"><span>Theme</span><div class="seg">${['auto', 'light', 'dark'].map((t) => `<button class="${S.settings.theme === t ? 'on' : ''}" data-act="theme" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div></div>`}
-        ${look() !== 'neutral' ? '' : `<div class="field"><span class="accent-label">Colour</span><div class="accent-row" role="radiogroup" aria-label="Colour theme">${ACCENTS.map((a) => {
-          const on = (S.settings.accent || 'wisely') === a.id;
-          return `<button class="accent-sw${on ? ' on' : ''}" role="radio" aria-checked="${on}" data-act="accent" data-a="${a.id}" style="--sw:${a.swatch}" title="${a.name}"><span></span><em>${a.name}</em></button>`;
-        }).join('')}</div></div>`}
+      </section>
+      <section class="card span-6"><div class="card-h"><h2>Look</h2></div>
+        <div class="look-grid" role="radiogroup" aria-label="Look">${Object.entries(LOOKS).map(([k, v]) => `<button class="look-card${look() === k ? ' on' : ''}" role="radio" aria-checked="${look() === k}" data-act="look" data-l="${k}"><img src="looks/preview/${k}${k === 'dusk' && duskDark() ? '-dark' : ''}.webp" width="195" height="250" loading="lazy" alt=""><span>${v.name}</span></button>`).join('')}</div>
+        ${LOOKS[look()].mode ? `<p class="hint">${LOOKS[look()].name} is always ${LOOKS[look()].mode}. Dusk can switch between light and dark.</p>` : `<div class="field"><span>Theme</span><div class="seg">${['auto', 'light', 'dark'].map((t) => `<button class="${S.settings.theme === t ? 'on' : ''}" data-act="theme" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div></div>`}
       </section>
       <section class="card span-6"><div class="card-h"><h2>Budgets</h2><button class="btn ghost sm" data-act="book-new">${ci('plus', 16)} New budget</button></div>
         <p class="muted">Keep separate money apart, like a household budget and your personal one. Each budget has its own accounts, transactions and goals.</p>
         <div class="book-list">${BOOKS.list.map((b) => `<div class="book-row${b.id === BOOKS.active ? ' on' : ''}"><span class="book-ico">${ci(b.id === MAIN_BOOK ? 'user' : 'wallet', 18)}</span>
           <span class="tx-main"><span class="tx-title">${esc(b.name)}</span><span class="tx-sub">${b.id === BOOKS.active ? 'Open now' : b.id === MAIN_BOOK ? 'Your first budget' : 'Separate budget'}</span></span>
           <span class="btn-row">${b.id === BOOKS.active ? '' : `<button class="btn primary sm" data-act="book-open" data-id="${b.id}">Open</button>`}<button class="icon-btn" data-act="book-edit" data-id="${b.id}" aria-label="Rename ${esc(b.name)}">${icon('edit', 16)}</button></span></div>`).join('')}</div>
-        ${BOOKS.list.length > 1 ? '<p class="hint">Backups and CSV exports cover the budget that is open.</p>' : ''}
+        ${BOOKS.list.length > 1 ? '<p class="hint">Backups hold every budget. CSV exports cover the one that is open.</p>' : ''}
       </section>
       <section class="card span-6"><div class="card-h"><h2>Privacy</h2></div>
         <p class="muted">Lock the app with a passcode. It is asked for when you open Wisely or come back after a minute away.</p>
         ${S.settings.lock ? `<div class="btn-row"><span class="pill good">${ci('lock', 12)} Passcode on</span><button class="btn ghost sm" data-act="set-lock">Change</button><button class="btn danger sm" data-act="remove-lock">Turn off</button></div>` : `<button class="btn primary sm" data-act="set-lock" ${window.crypto?.subtle ? '' : 'disabled'}>Set a passcode</button>`}
       </section>
       <section class="card span-6"><div class="card-h"><h2>Backup & export</h2>${backupStatus()}</div>
-        <p class="muted">Your data only lives on this device. Save a backup somewhere safe (Google Drive, or email it to yourself) so a lost phone or cleared browser doesn't wipe it.</p>
+        <p class="muted">Your data only lives on this device. Save a backup somewhere safe (Google Drive, or email it to yourself) so a lost phone or cleared browser doesn't wipe it. One file holds every budget and your receipt photos.</p>
         <div class="btn-row"><button class="btn primary sm" data-act="backup-now">${ci('lifebuoy', 16)} Back up now</button>
           <label class="btn ghost sm file-btn">${ci('upload', 16)} Restore backup<input type="file" id="importFile" accept="application/json,.json" hidden></label>
           <button class="btn ghost sm" data-act="export-csv">${ci('download', 16)} Transactions (.csv)</button></div>
@@ -1387,7 +1420,7 @@
   function countUps(root, anim) {
     $$('[data-count]', root).forEach((el) => {
       const to = +el.dataset.count;
-      const f = el.dataset.fmt === 'pct' ? (x) => `${Math.round(x)}%` : fmt;
+      const f = el.dataset.fmt === 'pct' ? (x) => `${Math.round(x)}%` : el.dataset.fmt === 'w' ? fmtW : fmt;
       if (!anim || reduceMotion()) { el.textContent = f(to); return; }
       const dur = 900, t0 = performance.now();
       const step = (now) => { const p = Math.min(1, (now - t0) / dur); el.textContent = f(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
@@ -1822,14 +1855,15 @@
       <div class="seg full" id="dDir"><button type="button" data-t="owe" class="${dir === 'owe' ? 'on' : ''}">I owe</button><button type="button" data-t="owed" class="${dir === 'owed' ? 'on' : ''}">Owed to me</button></div>
       <label class="field"><span>Name</span><input id="dName" value="${esc(d?.name || '')}" maxlength="50" placeholder="e.g. Car loan, or a friend's name" autofocus></label>
       <div class="row2"><label class="field"><span>Total amount</span><input id="dAmt" inputmode="decimal" value="${d?.amount || ''}" placeholder="0.00"></label><label class="field"><span>Paid so far</span><input id="dPaid" inputmode="decimal" value="${d?.paid || ''}" placeholder="0.00"></label></div>
+      <div class="row2" id="dPlan"${dir === 'owe' ? '' : ' hidden'}><label class="field"><span>Monthly payment (optional)</span><input id="dMonthly" inputmode="decimal" value="${d?.monthly || ''}" placeholder="0.00"></label><label class="field"><span>Interest % a year (optional)</span><input id="dRate" inputmode="decimal" value="${d?.rate || ''}" placeholder="e.g. 11.5"></label></div>
       <div class="row2"><label class="field"><span>Next due (optional)</span><input type="date" id="dDue" value="${d?.due || ''}"></label><label class="field"><span>Note</span><input id="dNote" value="${esc(d?.note || '')}" maxlength="60"></label></div>
       <p class="form-err" id="dErr"></p>
       <div class="form-actions">${d ? '<button type="button" class="btn danger" id="dDel">Delete</button>' : ''}<button class="btn primary grow">Save</button></div></form>`, (p) => {
-      $('#dDir', p).onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { dir = b.dataset.t; $$('#dDir button', p).forEach((x) => x.classList.toggle('on', x === b)); } };
+      $('#dDir', p).onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { dir = b.dataset.t; $$('#dDir button', p).forEach((x) => x.classList.toggle('on', x === b)); $('#dPlan', p).hidden = dir !== 'owe'; } };
       $('#dDel', p)?.addEventListener('click', () => { const snap = snapshot(); S.debts = S.debts.filter((x) => x.id !== d.id); closeSheet(); commit('Debt deleted', restore(snap)); });
       $('#df', p).onsubmit = (e) => {
         e.preventDefault();
-        const o = { direction: dir, name: $('#dName', p).value.trim(), amount: numVal($('#dAmt', p)), paid: numVal($('#dPaid', p)) || 0, due: $('#dDue', p).value, note: $('#dNote', p).value.trim() };
+        const o = { direction: dir, name: $('#dName', p).value.trim(), amount: numVal($('#dAmt', p)), paid: numVal($('#dPaid', p)) || 0, due: $('#dDue', p).value, note: $('#dNote', p).value.trim(), monthly: Math.max(0, numVal($('#dMonthly', p)) || 0), rate: clamp(numVal($('#dRate', p)) || 0, 0, 100) };
         if (!o.name) return void ($('#dErr', p).textContent = 'Give it a name.');
         if (!(o.amount > 0)) return void ($('#dErr', p).textContent = 'Enter the total amount.');
         if (d) Object.assign(d, o); else S.debts.push({ id: uid(), ...o });
@@ -2025,13 +2059,57 @@
     download(`wisely-transactions-${today()}.csv`, rows.map((r) => r.map(q).join(',')).join('\n'), 'text/csv');
     toast('CSV downloaded');
   }
+  /** Every bill as a repeating all-day event with a reminder at 9am the day before. The same bill keeps its id, so adding the file again updates it. */
+  function billsICS(bills) {
+    const day = (s) => s.replace(/-/g, ''), text = (s) => String(s).replace(/[\\;,]/g, '\\$&').replace(/\s+/g, ' ');
+    const next = (s) => { const d = parseD(s); d.setDate(d.getDate() + 1); return day(dstr(d)); };
+    // Days 29 to 31 do not exist in every month: take the last one that does.
+    const monthly = (d) => (d < 29 ? 'FREQ=MONTHLY' : `FREQ=MONTHLY;BYMONTHDAY=${[28, 29, 30, 31].filter((x) => x <= d).join(',')};BYSETPOS=-1`);
+    const rule = (r) => ({ weekly: 'FREQ=WEEKLY', biweekly: 'FREQ=WEEKLY;INTERVAL=2', yearly: 'FREQ=YEARLY' }[r.freq] || monthly(+r.next.slice(8)));
+    const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NextWave Digital//Wisely//EN', ...bills.flatMap((r) => ['BEGIN:VEVENT', `UID:${r.id}@wisely`, `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${day(r.next)}`, `DTEND;VALUE=DATE:${next(r.next)}`, `RRULE:${rule(r)}`, `SUMMARY:${text(`${r.name} ${fmt(r.amount)}`)}`, 'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text(`${r.name} is due tomorrow`)}`, 'TRIGGER:-PT15H', 'END:VALARM', 'END:VEVENT']), 'END:VCALENDAR'];
+    return lines.map((l) => l.match(/.{1,60}/gu).join('\r\n ')).join('\r\n') + '\r\n'; // the format wants short lines
+  }
+  /** Swap everything Wisely keeps in localStorage. Puts the old data back if the new data does not fit. Returns the old data, for Undo. */
+  function swapStore(next) {
+    save();
+    const old = Object.fromEntries([BOOKS_KEY, ...BOOKS.list.map((b) => bookKey(b.id))].map((k) => [k, localStorage.getItem(k)]));
+    const put = (from, to) => { Object.keys(from).forEach((k) => localStorage.removeItem(k)); Object.entries(to).forEach(([k, v]) => v != null && localStorage.setItem(k, v)); };
+    try { put(old, next); } catch (e) { put(next, old); throw e; }
+    Object.assign(BOOKS, loadBooks()); KEY = bookKey(BOOKS.active); load();
+    setupFormatters(); applyTheme(); drawNav(); markNav(route());
+    UI.month = UI.reportMonth = curP(); UI.filter = { q: '', type: 'all', cat: '', month: '', card: '' }; UI.card = null;
+    return old;
+  }
+  const isBook = (d) => !!d && Array.isArray(d.txns) && Array.isArray(d.accounts);
+  async function restoreAll(d) {
+    const books = d.books.filter((b) => b && /^\w+$/.test(b.id) && isBook(b.data));
+    if (!books.length) throw new Error('bad');
+    const photos = Object.entries(d.receipts || {}).filter(([, v]) => /^data:image\//.test(v));
+    const n = sum(books.map((b) => b.data.txns.length));
+    if (!confirm(`Restore this backup? It replaces everything in Wisely on this device with ${books.length} budget${books.length === 1 ? '' : 's'}, ${n} transaction${n === 1 ? '' : 's'} and ${photos.length} receipt photo${photos.length === 1 ? '' : 's'}.`)) return;
+    let old;
+    try {
+      old = swapStore({
+        [BOOKS_KEY]: JSON.stringify({ active: books.some((b) => b.id === d.active) ? d.active : books[0].id, list: books.map((b) => ({ id: b.id, name: String(b.name || 'Budget').slice(0, 30) })) }),
+        ...Object.fromEntries(books.map((b) => [bookKey(b.id), JSON.stringify(b.data)])),
+      });
+    } catch (e) { return void toast('This backup does not fit in the browser\'s storage. Nothing was changed.'); }
+    let lost = 0;
+    for (const [id, url] of photos) { try { await putReceipt(id, await (await fetch(url)).blob()); } catch (e) { lost++; } }
+    commit(lost ? `Backup restored, but ${lost} receipt photo${lost === 1 ? '' : 's'} could not be saved` : 'Backup restored', () => { swapStore(old); render(false); });
+  }
   function importJSON(e) {
     const f = e.target.files?.[0];
     if (!f) return;
     const rd = new FileReader();
-    rd.onload = () => {
+    rd.onload = async () => {
       try {
         const d = JSON.parse(rd.result);
+        if (Array.isArray(d?.books)) return void (await restoreAll(d));
+        // Backups made before v22 hold one budget and no photos.
         if (!d || !Array.isArray(d.txns) || !Array.isArray(d.accounts)) throw new Error('bad');
         if (!confirm(`Restore this backup? It replaces your current data (${S.txns.length} transactions) with ${d.txns.length} transactions.`)) return;
         const snap = snapshot();
@@ -2062,12 +2140,27 @@
         <span>Your money data only lives on this device. A backup is the only way to get it back if the phone is lost or the browser is cleared.</span></div>
       <div class="btn-row"><button class="btn ghost sm" data-act="snooze-backup">Later</button><button class="btn primary sm" data-act="backup-now">Back up now</button></div></section>`;
   }
+  /** One file with every budget and every receipt photo. */
+  async function backupFile() {
+    const books = BOOKS.list.map((b) => { let data = null; try { data = b.id === BOOKS.active ? S : JSON.parse(localStorage.getItem(bookKey(b.id))); } catch (e) { /* unreadable: counted below */ } return { id: b.id, name: b.name, data }; });
+    const good = books.filter((b) => isBook(b.data)), receipts = {};
+    let missing = 0;
+    for (const t of good.flatMap((b) => b.data.txns).filter((x) => x.receipt)) {
+      const blob = await getReceipt(t.id);
+      if (blob) receipts[t.id] = await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.onerror = () => rej(rd.error); rd.readAsDataURL(blob); }); else missing++;
+    }
+    return { text: JSON.stringify({ app: 'wisely', version: 2, saved: today(), active: BOOKS.active, books: good, receipts }), missing };
+  }
   async function backupNow() {
     const prev = S.settings.lastBackup;
     S.settings.lastBackup = today();
     delete S.settings.backupSnooze;
     const name = `wisely-backup-${today()}.json`;
-    const text = JSON.stringify(S, null, 2);
+    let made;
+    try { made = await backupFile(); } catch (e) { S.settings.lastBackup = prev; return void toast('The backup could not be made. Please try again.'); }
+    const { text, missing } = made, note = missing ? `. ${missing} receipt photo${missing === 1 ? '' : 's'} could not be read` : '';
+    // The other budgets are in the file too, so they stop asking for a backup.
+    const stampOthers = () => BOOKS.list.filter((b) => b.id !== BOOKS.active).forEach((b) => { try { const d = JSON.parse(localStorage.getItem(bookKey(b.id))); if (d) { d.settings.lastBackup = today(); localStorage.setItem(bookKey(b.id), JSON.stringify(d)); } } catch (e) { /* only a reminder date */ } });
     const touch = window.matchMedia('(pointer: coarse)').matches;
     try {
       const file = new File([text], name, { type: 'application/json' });
@@ -2075,13 +2168,13 @@
         // On phones the share sheet lets you save straight to Google Drive, iCloud, email or WhatsApp.
         await navigator.share({ files: [file], title: 'Wisely backup' });
       } else download(name, text, 'application/json');
-      commit('Backup saved — keep the file somewhere safe');
+      stampOthers(); commit(`Backup saved — keep the file somewhere safe${note}`);
     } catch (e) {
       S.settings.lastBackup = prev;
       if (e && e.name === 'AbortError') return;
       download(name, text, 'application/json');
       S.settings.lastBackup = today();
-      commit('Backup downloaded');
+      stampOthers(); commit(`Backup downloaded${note}`);
     }
   }
 
@@ -2395,28 +2488,26 @@
   /* ---------- theme ---------- */
   // sw: picker outline, fill: picker dot, mode: looks made for light or dark only (the rest follow the Theme switch)
   const LOOKS = {
-    dusk: { name: 'Dusk', sw: '#8B5CF6', fill: 'linear-gradient(120deg, #8B5CF6, #EC4899, #FB923C)' },
-    neutral: { name: 'Warm neutral', sw: '#AD5A3C', fill: '#AD5A3C' },
-    signal: { name: 'Signal', sw: '#FF4F1A', fill: 'linear-gradient(135deg, #111 50%, #FF4F1A 50%)', mode: 'light' },
-    cobalt: { name: 'Cobalt', sw: '#2F5BFF', fill: 'linear-gradient(135deg, #111 50%, #2F5BFF 50%)', mode: 'light' },
-    orchid: { name: 'Orchid', sw: '#D946EF', fill: 'linear-gradient(135deg, #111 50%, #D946EF 50%)', mode: 'light' },
-    crimson: { name: 'Crimson', sw: '#F2384F', fill: 'radial-gradient(circle at 70% 20%, #F2384F, #12070A 75%)', mode: 'dark' },
-    ember: { name: 'Ember', sw: '#FF9A3D', fill: 'radial-gradient(circle at 70% 20%, #FF9A3D, #120A05 75%)', mode: 'dark' },
-    abyss: { name: 'Abyss', sw: '#2E8BFF', fill: 'radial-gradient(circle at 70% 20%, #2E8BFF, #050A14 75%)', mode: 'dark' },
-    starlight: { name: 'Starlight', sw: '#E3B68C', fill: 'linear-gradient(160deg, #E3B68C 30%, #2B3042 75%)', mode: 'dark' },
-    console: { name: 'Console', sw: '#FF7A2E', fill: 'radial-gradient(circle, #FF7A2E 32%, #33373D 36%)', mode: 'dark' },
-    skyline: { name: 'Skyline', sw: '#F2674F', fill: 'linear-gradient(180deg, #1D2C2D 15%, #F2674F 60%, #FFB765)', mode: 'dark' },
-    torn: { name: 'Torn', sw: '#C22643', fill: 'linear-gradient(105deg, #8F1731 52%, #0C080B 54%)', mode: 'dark' },
+    dusk: { name: 'Dusk' },
+    orchid: { name: 'Orchid', mode: 'light' },
+    crimson: { name: 'Crimson', mode: 'dark' },
+    ember: { name: 'Ember', mode: 'dark' },
+    abyss: { name: 'Abyss', mode: 'dark' },
+    starlight: { name: 'Starlight', mode: 'dark' },
+    skyline: { name: 'Skyline', mode: 'dark' },
+    torn: { name: 'Torn', mode: 'dark' },
+    orbit: { name: 'Orbit', mode: 'dark' },
+    bloom: { name: 'Bloom', mode: 'dark' },
+    tide: { name: 'Tide', mode: 'dark' },
   };
+  const duskDark = () => S.settings.theme === 'dark' || (S.settings.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
   const look = () => (LOOKS[S.settings.look] ? S.settings.look : 'dusk');
   function applyTheme() {
-    document.documentElement.setAttribute('data-look', look());
-    const t = LOOKS[look()].mode || S.settings.theme;
-    if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+    const t = LOOKS[look()].mode || S.settings.theme, el = document.documentElement;
+    const set = (k, v) => { if (el.getAttribute(k) !== v) { if (v) el.setAttribute(k, v); else el.removeAttribute(k); } };
+    set('data-look', look()); set('data-theme', t === 'auto' ? null : t);
+    try { localStorage.setItem('wisely.paint', JSON.stringify([look(), t === 'auto' ? '' : t])); } catch (e) { /* only saves a flash of the wrong look on the next start */ }
     $('meta[name=theme-color]').setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
-    // Colour themes are Pro; without Pro the app keeps the Wisely green.
-    const a = look() === 'neutral' && S.settings.accent && S.settings.accent !== 'wisely' ? S.settings.accent : null;
-    if (a) document.documentElement.setAttribute('data-accent', a); else document.documentElement.removeAttribute('data-accent');
   }
 
   /* ---------- Pro: year in review ---------- */
@@ -2440,12 +2531,13 @@
       });
     });
     const active = months.map((m, i) => ({ m, ...T[i] })).filter((x) => x.inc || x.exp);
-    const best = active.length ? active.reduce((a, b) => (b.net > a.net ? b : a)) : null;
-    const priciest = active.length ? active.reduce((a, b) => (b.exp > a.exp ? b : a)) : null;
+    const over = active.filter((x) => x.m !== curP()), judged = over.length ? over : active; // a running month cannot be the best one yet
+    const best = judged.length ? judged.reduce((a, b) => (b.net > a.net ? b : a)) : null;
+    const priciest = judged.length ? judged.reduce((a, b) => (b.exp > a.exp ? b : a)) : null;
     const first = months[0], last = months[months.length - 1];
     const nwStart = first ? netWorth(dstr(new Date(parseD(pStart(first)) - 864e5))) : 0;
     const nwEnd = last ? netWorth(monthEnd(last)) : 0;
-    const prevExp = sum(Array.from({ length: months.length }, (_, i) => totals(`${+y - 1}-${pad(i + 1)}`).exp));
+    const prevExp = sum(months.map((m) => { const p = addMonths(m, -12); return totals(p, sameDay(m, -12)).exp; }));
     return { months, T, inc, exp, net: inc - exp, cats, merch, biggest, best, priciest, nwStart, nwEnd, prevExp, active };
   }
   function yearCSV(y) {
@@ -2509,7 +2601,7 @@
       // A brand-new budget: same preferences, empty data.
       const prefs = JSON.parse(localStorage.getItem(bookKey(MAIN_BOOK)) || '{}').settings || {};
       S = defaults();
-      S.settings = { ...S.settings, name: prefs.name || '', currency: prefs.currency || 'ZAR', currencySet: !!prefs.currencySet, payday: prefs.payday || 25, theme: prefs.theme || 'auto', look: prefs.look, accent: prefs.accent, lock: prefs.lock || null };
+      S.settings = { ...S.settings, name: prefs.name || '', currency: prefs.currency || 'ZAR', currencySet: !!prefs.currencySet, payday: prefs.payday || 25, theme: prefs.theme || 'auto', look: prefs.look, lock: prefs.lock || null };
       save();
     }
     setupFormatters(); applyTheme();
@@ -2542,8 +2634,47 @@
     });
   }
 
+  /* ---------- quick setup for a new budget ---------- */
+  const SETUP_BILLS = [['Rent or bond', 'housing'], ['Medical aid', 'health'], ['Electricity and water', 'utilities'], ['Phone and internet', 'utilities'], ['Car payment', 'transport'], ['Insurance', 'other']];
+  function setupSheet() {
+    const dayOpts = (n, on, name) => Array.from({ length: n }, (_, i) => i + 1).map((d) => `<option value="${d}" ${d === on ? 'selected' : ''}>${name(d)}</option>`).join('');
+    openSheet('Quick setup', `<form class="form" id="suForm" novalidate>
+      <p class="muted">Rough amounts are fine. You can change all of it later.</p>
+      <div class="row2"><label class="field"><span>Monthly pay, after tax</span><input id="suPay" inputmode="decimal" placeholder="0.00" autofocus></label>
+        <label class="field"><span>Payday</span><select id="suDay">${dayOpts(28, payday(), (d) => (d === 1 ? '1st' : `The ${ordinal(d)}`))}</select></label></div>
+      <label class="field"><span>In your bank account right now</span><input id="suBal" inputmode="decimal" placeholder="0.00"></label>
+      <h3 class="su-h">Bills you pay every month</h3><p class="muted sm">Leave out what you don't pay.</p>
+      ${SETUP_BILLS.map(([name], i) => `<div class="row2 su-bill"><label class="field"><span>${name}</span><input data-bill="${i}" inputmode="decimal" placeholder="0.00"></label><label class="field"><span>Paid on</span><select data-day="${i}" aria-label="${name}, paid on">${dayOpts(31, 1, (d) => `The ${ordinal(d)}`)}</select></label></div>`).join('')}
+      <p class="form-err" id="suErr" role="alert"></p>
+      <div class="form-actions"><button type="button" class="btn ghost" id="suSkip">Skip</button><button class="btn primary grow">Save</button></div></form>`, (p) => {
+      $('#suSkip', p).onclick = closeSheet;
+      $('#suForm', p).onsubmit = (e) => {
+        e.preventDefault();
+        const typed = $$('input', p).filter((x) => x.value.trim()), wrong = typed.find((x) => !isFinite(numVal(x)) || (x.id !== 'suBal' && numVal(x) < 0));
+        if (wrong) { $('#suErr', p).textContent = 'Use numbers only, like 9500.'; return void wrong.focus(); }
+        if (!typed.length) return void ($('#suErr', p).textContent = 'Fill in at least your pay, or tap Skip.');
+        const snap = snapshot(), bank = S.accounts.find((a) => a.type === 'bank') || S.accounts[0];
+        // The balance is what they have now, so anything due today or earlier counts as already paid.
+        const nextOn = (day) => { const on = (ym) => `${ym}-${pad(Math.min(day, daysIn(ym)))}`, d = on(curYM()); return d > today() ? d : on(addMonths(curYM(), 1)); };
+        const add = (name, type, amount, categoryId, day) => amount > 0 && S.recurring.push({ id: uid(), name, type, amount, categoryId: cat(categoryId) ? categoryId : catsOf(type)[0]?.id, accountId: bank.id, freq: 'monthly', next: nextOn(day), auto: true });
+        S.settings.payday = +$('#suDay', p).value;
+        if ($('#suBal', p).value.trim()) bank.opening = numVal($('#suBal', p));
+        add('Salary', 'income', numVal($('#suPay', p)), 'salary', S.settings.payday);
+        SETUP_BILLS.forEach(([name, c], i) => add(name, 'expense', numVal($(`[data-bill="${i}"]`, p)), c, +$(`[data-day="${i}"]`, p).value));
+        UI.month = UI.reportMonth = curP();
+        closeSheet(); commit('You\'re set up', restore(snap));
+      };
+    });
+  }
+
   /* ---------- actions ---------- */
   const ACTIONS = {
+    setup: setupSheet,
+    'bills-ics': () => {
+      const bills = S.recurring.filter((r) => r.type !== 'income');
+      download('wisely-bills.ics', billsICS(bills), 'text/calendar');
+      toast(`Open the file to add ${bills.length} bill${bills.length === 1 ? '' : 's'} to your calendar`);
+    },
     'add-tx': () => txSheet(null),
     'edit-tx': (el) => txSheet(el.dataset.id),
     transfer: () => txSheet(null, { type: 'transfer' }),
@@ -2610,9 +2741,6 @@
     'cat-tab': (el) => { UI.catTab = el.dataset.k; render(false); },
     theme: (el) => { S.settings.theme = el.dataset.t; save(); applyTheme(); render(false); },
     look: (el) => { S.settings.look = el.dataset.l; save(); applyTheme(); render(false); },
-    accent: (el) => {
-      S.settings.accent = el.dataset.a; save(); applyTheme(); render(false);
-    },
     'year-review': () => yearSheet(),
     'book-new': () => bookSheet(null),
     'book-edit': (el) => bookSheet(el.dataset.id),
@@ -2671,7 +2799,7 @@
     ov.classList.add('show');
     const done = () => { ov.classList.remove('show'); setTimeout(() => (ov.innerHTML = ''), 300); render(); };
     $('#wDemo').onclick = () => { seedDemo(); processRecurring(); UI.month = UI.reportMonth = curP(); done(); };
-    $('#wFresh').onclick = () => { save(); done(); };
+    $('#wFresh').onclick = () => { save(); done(); setupSheet(); };
   }
 
   /* ---------- boot ---------- */
